@@ -4,11 +4,24 @@ import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.provider.MediaStore
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekodrive.app.data.tr
+import com.nekodrive.app.ui.galeria.DissolverPrevia
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -19,6 +32,31 @@ class LocalTest {
     private fun aguardar(alvo: SemanticsMatcher): SemanticsNodeInteraction {
         tela.waitUntil(15_000) { tela.onAllNodes(alvo).fetchSemanticsNodes().isNotEmpty() }
         return tela.onNode(alvo)
+    }
+
+    @Test fun previaSaiSemQuadroVazioQuandoAMidiaJaEstaPronta() {
+        val pronta = mutableStateOf(false)
+        tela.runOnUiThread {
+            tela.activity.setContent {
+                Box(Modifier.size(80.dp).testTag("midia").background(Color.Blue)) {
+                    DissolverPrevia(pronta.value) { Box(Modifier.fillMaxSize().background(Color.Red)) }
+                }
+            }
+        }
+        fun cor() = tela.onNodeWithTag("midia").captureToImage().toPixelMap()[20, 20]
+        assertTrue(cor().red > 0.95f)
+        tela.mainClock.autoAdvance = false
+        try {
+            tela.runOnIdle { pronta.value = true }
+            tela.mainClock.advanceTimeBy(112)
+            val meio = cor()
+            assertTrue("Transição sem mistura: $meio", meio.red > 0.05f && meio.blue > 0.05f)
+            assertTrue("Fundo apareceu: $meio", meio.red + meio.blue > 0.95f)
+            tela.mainClock.advanceTimeBy(300)
+            assertTrue(cor().blue > 0.95f)
+        } finally {
+            tela.mainClock.autoAdvance = true
+        }
     }
 
     @Test fun fotoDoAparelho() = verificarMidia(false)
@@ -51,6 +89,10 @@ class LocalTest {
             aguardar(hasContentDescription(nome)).assertIsDisplayed()
             tela.onNodeWithText(pasta).assertDoesNotExist()
             tela.onNodeWithText(tr("Pastas")).performClick()
+            aguardar(hasText(pasta)).performClick()
+            aguardar(hasContentDescription(nome)).assertIsDisplayed()
+            tela.onNodeWithContentDescription(tr("Voltar")).performClick()
+            aguardar(hasText(tr("Todas as mídias"))).assertIsDisplayed()
             aguardar(hasText(pasta)).performClick()
             aguardar(hasContentDescription(nome)).performClick()
             // No vídeo, a barra aparece depois que o ExoPlayer está pronto.

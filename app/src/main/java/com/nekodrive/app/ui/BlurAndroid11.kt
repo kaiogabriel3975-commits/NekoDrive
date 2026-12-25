@@ -108,13 +108,13 @@ internal fun Modifier.vidroAndroid11(vidro: Vidro, gradiente: Boolean): Modifier
 
 /** Apenas a prévia. A camada original registra os comandos uma vez, sem copiar o bitmap. */
 @Composable
-internal fun Modifier.previaAndroid11(): Modifier {
+internal fun Modifier.previaAndroid11(fator: () -> Float = { 1f }): Modifier {
     val janela = LocalView.current
     val original = rememberGraphicsLayer()
     val filtro = lembrarFiltro()
     return drawWithContent {
         val leve = Animacoes.leves
-        val raio = raioPreviaDp(size.maxDimension, minOf(janela.width, janela.height), leve)
+        val raio = raioPreviaDp(size.maxDimension, minOf(janela.width, janela.height), leve) * fator()
         if (raio <= 0f || size.minDimension < 1f) {
             drawContent()
         } else {

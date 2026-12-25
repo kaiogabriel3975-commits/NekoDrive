@@ -23,6 +23,8 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Transition
+import com.nekodrive.app.ui.local.pedidoMiniaturaLocal
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FloatSpringSpec
@@ -402,35 +404,24 @@ fun DriveScreen(
         else arquivoExterno = f
     }
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalPastaFechando provides if (retorno) "pasta-$origem" else null) {
-            paginas.AnimatedContent(
-                modifier = Modifier.fillMaxSize(),
-                transitionSpec = {
-                    if (Animacoes.sem) EnterTransition.None togetherWith ExitTransition.None
-                    else if (retorno || initialState == "busca") {
-                        (fadeIn(transicao(90)) togetherWith fadeOut(transicao(Animacoes.ms(420, 220))))
-                            .apply { targetContentZIndex = -1f }
-                    } else fadeIn(transicao(1)) togetherWith fadeOut(transicao(Animacoes.ms(500, 150)))
-                },
-            ) { chavePagina ->
-                PaginaPasta(
-                    atual = chavePagina == chave,
-                    chave = chavePagina,
-                    vm = vm,
-                    st = st,
-                    av = this@AnimatedContent,
-                    avExterno = avExterno,
-                    grade = gradeExibida,
-                    alfaTextos = { alfaTextos.value },
-                    legendaDoCard = !retorno && !vm.buscando && chavePagina != "busca" && chavePagina != vm.pilha.first().id &&
-                        (if (avancando) chavePagina == chave else if (voltando) chavePagina != chave else false),
-                    espaco = PaddingValues(
-                        top = contentPadding.calculateTopPadding() + alturaTopo,
-                        bottom = contentPadding.calculateBottomPadding(),
-                    ),
-                    aoTocar = aoTocar,
-                )
-            }
+        paginas.PaginasDePasta(retorno) { chavePagina ->
+            PaginaPasta(
+                atual = chavePagina == chave,
+                chave = chavePagina,
+                vm = vm,
+                st = st,
+                av = this,
+                avExterno = avExterno,
+                grade = gradeExibida,
+                alfaTextos = { alfaTextos.value },
+                legendaDoCard = !retorno && !vm.buscando && chavePagina != "busca" && chavePagina != vm.pilha.first().id &&
+                    (if (avancando) chavePagina == chave else if (voltando) chavePagina != chave else false),
+                espaco = PaddingValues(
+                    top = contentPadding.calculateTopPadding() + alturaTopo,
+                    bottom = contentPadding.calculateBottomPadding(),
+                ),
+                aoTocar = aoTocar,
+            )
         }
         FaixaVidro(
             topo = contentPadding.calculateTopPadding(),
@@ -649,40 +640,6 @@ private fun PaginaPasta(
     }
     if (atual && !vm.buscando) SideEffect { nomePasta.value = vm.pilha.last().titulo }
 
-    // A tela da pasta nasce com o formato e a cor do card e vai virando tela cheia (e o contrário ao fechar)
-    val tema = MaterialTheme.colorScheme
-    // Só a página que nasce de um card (ou volta para ele) usa a forma e a cor do card; as demais
-    // (busca, raiz) ficam sempre na cor de fundo, sem o clarão cinza durante a transição.
-    val fechando = LocalPastaFechando.current == "pasta-$chave"
-    val casada = legendaDoCard || fechando
-    val raio by av.transition.animateDp(transitionSpec = { Animacoes.espec(if (fechando) transicao(420, easing = CurvaFechar) else transicao(500, easing = CurvaIOS), transicao(200)) }, label = "raio") {
-        if (it == EnterExitState.Visible || !casada) 0.dp else 14.dp
-    }
-    val fundo by av.transition.animateColor(transitionSpec = { Animacoes.espec(if (fechando) transicao(420, easing = CurvaFechar) else transicao(500, easing = CurvaIOS), transicao(200)) }, label = "fundo") {
-        if (it == EnterExitState.Visible || !casada) tema.background else tema.surfaceVariant
-    }
-    // O conteúdo da pasta entra um pouco depois, para a legenda do card acompanhar a expansão primeiro
-    val opacidadeConteudo by av.transition.animateFloat(
-        transitionSpec = {
-            Animacoes.espec<Float>(
-                if (fechando) transicao(115, 205)
-                else if (!casada) transicao(350)
-                else if (targetState == EnterExitState.Visible) transicao(300, 140)
-                else transicao(180),
-                // Na volta, a capa aparece entre 120 e 175 ms. Só então termina a saída do conteúdo.
-                if (fechando) transicao(65, 120) else transicao(150),
-            )
-        },
-        label = "conteudo",
-    ) {
-        if (it == EnterExitState.Visible) 1f else 0f
-    }
-    val alfaLegenda by av.transition.animateFloat(
-        transitionSpec = { Animacoes.espec(transicao(if (targetState == EnterExitState.Visible) 260 else 200), transicao(120)) },
-        label = "legenda",
-    ) {
-        if (it == EnterExitState.Visible) 0f else 1f
-    }
     val rebote = rememberRebote(carregando = vm.carregando && atual, aoAtualizar = { vm.atualizar() })
     // O LazyVerticalGrid não deve animar a posição dos itens enquanto o AnimatedContent
     // está executando uma transição compartilhada. A combinação de animateItem(placement)
@@ -692,13 +649,8 @@ private fun PaginaPasta(
     // independente dos itens durante esses poucos instantes.
     val transicaoDaPaginaAtiva = av.transition.isRunning
 
-    Surface(
-        Modifier.pastaBounds("pasta-$chave", st, av).fonteVidro().fillMaxSize(),
-        shape = RoundedCornerShape(raio),
-        color = fundo,
-    ) {
-        Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacidadeConteudo }.nestedScroll(rebote)) {
+    MolduraPasta(chave, st, av, grade, nomePasta.value, legendaDoCard) {
+        Box(Modifier.fillMaxSize().nestedScroll(rebote)) {
             Box(Modifier.fillMaxSize().graphicsLayer { translationY = rebote.deslocamento }) {
                 CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
                     LazyVerticalGrid(
@@ -773,9 +725,87 @@ private fun PaginaPasta(
                 }
             }
         }
-        if (legendaDoCard && nomePasta.value.isNotEmpty()) {
-            FantasmaCard(nomePasta.value, grade) { alfaLegenda }
-        }
+    }
+}
+
+/** A mesma navegação entre o cartão e a página, tanto no Drive quanto no aparelho. */
+@Composable
+internal fun Transition<String>.PaginasDePasta(
+    retorno: Boolean,
+    pagina: @Composable androidx.compose.animation.AnimatedContentScope.(String) -> Unit,
+) {
+    CompositionLocalProvider(LocalPastaFechando provides if (retorno) "pasta-$currentState" else null) {
+        AnimatedContent(
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                if (Animacoes.sem) EnterTransition.None togetherWith ExitTransition.None
+                else if (retorno || initialState == "busca") {
+                    (fadeIn(transicao(90)) togetherWith fadeOut(transicao(Animacoes.ms(420, 220))))
+                        .apply { targetContentZIndex = -1f }
+                } else fadeIn(transicao(1)) togetherWith fadeOut(transicao(Animacoes.ms(500, 150)))
+            },
+            content = pagina,
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun MolduraPasta(
+    chave: String,
+    st: SharedTransitionScope,
+    av: AnimatedVisibilityScope,
+    grade: Boolean,
+    nome: String,
+    legendaDoCard: Boolean,
+    conteudo: @Composable () -> Unit,
+) {
+    // A tela da pasta nasce com o formato e a cor do card e vai virando tela cheia (e o contrário ao fechar)
+    val tema = MaterialTheme.colorScheme
+    // Só a página que nasce de um card (ou volta para ele) usa a forma e a cor do card; as demais
+    // (busca, raiz) ficam sempre na cor de fundo, sem o clarão cinza durante a transição.
+    val fechando = LocalPastaFechando.current == "pasta-$chave"
+    val casada = legendaDoCard || fechando
+    val raio by av.transition.animateDp(transitionSpec = { Animacoes.espec(if (fechando) transicao(420, easing = CurvaFechar) else transicao(500, easing = CurvaIOS), transicao(200)) }, label = "raio") {
+        if (it == EnterExitState.Visible || !casada) 0.dp else 14.dp
+    }
+    val fundo by av.transition.animateColor(transitionSpec = { Animacoes.espec(if (fechando) transicao(420, easing = CurvaFechar) else transicao(500, easing = CurvaIOS), transicao(200)) }, label = "fundo") {
+        if (it == EnterExitState.Visible || !casada) tema.background else tema.surfaceVariant
+    }
+    // O conteúdo da pasta entra um pouco depois, para a legenda do card acompanhar a expansão primeiro
+    val opacidadeConteudo by av.transition.animateFloat(
+        transitionSpec = {
+            Animacoes.espec<Float>(
+                if (fechando) transicao(115, 205)
+                else if (!casada) transicao(350)
+                else if (targetState == EnterExitState.Visible) transicao(300, 140)
+                else transicao(180),
+                // Na volta, a capa aparece entre 120 e 175 ms. Só então termina a saída do conteúdo.
+                if (fechando) transicao(65, 120) else transicao(150),
+            )
+        },
+        label = "conteudo",
+    ) {
+        if (it == EnterExitState.Visible) 1f else 0f
+    }
+    val alfaLegenda by av.transition.animateFloat(
+        transitionSpec = { Animacoes.espec(transicao(if (targetState == EnterExitState.Visible) 260 else 200), transicao(120)) },
+        label = "legenda",
+    ) {
+        if (it == EnterExitState.Visible) 0f else 1f
+    }
+    Surface(
+        Modifier.pastaBounds("pasta-$chave", st, av).fonteVidro().fillMaxSize(),
+        shape = RoundedCornerShape(raio),
+        color = fundo,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacidadeConteudo }) {
+                conteudo()
+            }
+            if (legendaDoCard && nome.isNotEmpty()) {
+                FantasmaCard(nome, grade) { alfaLegenda }
+            }
         }
     }
 }
@@ -1001,12 +1031,14 @@ private fun CapaPasta(
     aoCarregar: () -> Unit = {},
     link: String? = null,
     idPasta: String? = null,
+    local: DriveFile? = null,
 ) {
     val context = LocalContext.current
     val soCache = LocalMiniaturasSoCache.current
     val dissolver = Animacoes.normais || (Animacoes.leves && !LocalRolando.current)
     val renovar = LocalRenovarCapa.current
-    val pedido = remember(capa, link, token, soCache, Animacoes.modo) {
+    val pedido = remember(capa, link, token, soCache, Animacoes.modo, local) {
+        if (local != null) return@remember pedidoMiniaturaLocal(context, local).newBuilder().crossfade(dissolver).build()
         ImageRequest.Builder(context)
             // Sem link, o endereço antigo serve exclusivamente para ler capas já em disco.
             .data(link ?: "https://www.googleapis.com/drive/v3/files/$capa?alt=media")
@@ -1025,7 +1057,7 @@ private fun CapaPasta(
     AsyncImage(
         pedido, nome, camada, contentScale = ContentScale.Crop,
         onSuccess = { aoCarregar() },
-        onError = { if (!soCache && idPasta != null) renovar(idPasta) },
+        onError = { if (local == null && !soCache && idPasta != null) renovar(idPasta) },
     )
 }
 
@@ -1110,6 +1142,7 @@ internal fun ItemGrade(
     onLongClick: () -> Unit,
     alfaTexto: () -> Float = { 1f },
     aoCancelarDownload: (() -> Unit)? = null,
+    capaLocal: DriveFile? = null,
 ) {
     val haptico = LocalHapticFeedback.current
     val vibrar = LocalVibrar.current
@@ -1141,7 +1174,7 @@ internal fun ItemGrade(
             ),
     ) {
         if (capaPasta != null) {
-            CapaPasta(capaPasta, token, f.name, Modifier.matchParentSize(), aoCarregar = { capaPronta = true }, link = estado.capaLink, idPasta = f.id)
+            CapaPasta(capaPasta, token, f.name, Modifier.matchParentSize(), aoCarregar = { capaPronta = true }, link = estado.capaLink, idPasta = f.id, local = capaLocal)
         } else if (LocalFundoCard.current == 2 && (f.isImage || f.isVideo)) {
             FundoMiniatura(f, token, Modifier.matchParentSize())
         }

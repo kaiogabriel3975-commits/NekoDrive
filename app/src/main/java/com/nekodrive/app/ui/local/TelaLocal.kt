@@ -12,10 +12,8 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +40,7 @@ import com.nekodrive.app.data.tr
 import com.nekodrive.app.ui.DialogoPreditivo
 import com.nekodrive.app.ui.PreviaVolta
 import com.nekodrive.app.ui.drive.*
+import com.nekodrive.app.ui.navegacaoPreditiva
 import com.nekodrive.app.ui.fonteVidro
 import com.nekodrive.app.ui.galeria.tempo
 
@@ -99,15 +97,16 @@ internal fun TelaLocal(
         if (selecao.isNotEmpty()) selecao = midias.mapNotNullTo(mutableSetOf()) { it.id.takeIf(selecao::contains) }
     }
     val previa = remember { PreviaVolta() }
+    val podeVoltar = ativa && vm.visualizador == null && !TempoGaleria.fechando
     fun voltar() {
         if (selecao.isNotEmpty()) selecao = emptySet() else biblioteca.aberta = null
     }
-    previa.observar(ativa && vm.visualizador == null && (pasta != null || selecao.isNotEmpty()), ::voltar)
+    previa.observar(podeVoltar && selecao.isNotEmpty(), ::voltar)
     val cor = MaterialTheme.colorScheme
     val parcial = biblioteca.acesso.isNotEmpty() && !biblioteca.acesso.containsAll(permissoes.take(2))
-    Column(Modifier.fillMaxSize().fonteVidro().padding(top = padding.calculateTopPadding())) {
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         if (biblioteca.acesso.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 30.dp).padding(bottom = padding.calculateBottomPadding()),
+            Column(Modifier.fillMaxSize().fonteVidro().padding(horizontal = 30.dp).padding(bottom = padding.calculateBottomPadding()),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Rounded.PermMedia, null, Modifier.size(48.dp), tint = cor.primary)
                 Text(tr("Mídias do aparelho"), Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
@@ -146,53 +145,65 @@ internal fun TelaLocal(
             }
         }
         if (biblioteca.falhou || midias.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()),
+            Column(Modifier.fillMaxSize().fonteVidro().padding(bottom = padding.calculateBottomPadding()),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (biblioteca.carregando) CircularProgressIndicator() else {
                     Text(if (biblioteca.falhou) tr("Não foi possível ler as mídias.") else tr("Nenhuma mídia disponível."))
                     TextButton(onClick = { biblioteca.atualizar() }) { Text(tr("Atualizar")) }
                 }
             }
-        } else {
-            val estado = vm.estadoGrade(chave)
-            val forma = RoundedCornerShape(14.dp)
-            LazyVerticalGrid(
-                columns = if (pastas) GridCells.Adaptive(148.dp) else celulasGrade(vm.colunas, vm.tamanhoMiniatura),
-                state = estado, modifier = previa.aplicar(Modifier.fillMaxSize()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, padding.calculateBottomPadding() + 12.dp),
-            ) {
-                if (pastas) items(colecao.albuns, key = { it.chave }) { album ->
-                    val arquivos = colecao.pastas.getValue(album)
-                    Box(Modifier.fillMaxWidth().aspectRatio(1.12f).clip(forma).background(cor.surfaceVariant)
-                        .clickable { biblioteca.aberta = album }) {
-                        CapaLocal(arquivos.first())
-                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f))))
-                            .padding(start = 12.dp, top = 32.dp, end = 8.dp, bottom = 10.dp)) {
-                            Text(album.nome, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall)
-                            Text(arquivos.size.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        } else key(biblioteca.agrupar) {
+            val paginas = navegacaoPreditiva(
+                chave, if (pasta != null) "local:pastas" else null,
+                podeVoltar && selecao.isEmpty(), limite = 0.42f,
+            ) { biblioteca.aberta = null }
+            val retorno = paginas.currentState != paginas.targetState && paginas.targetState == "local:pastas"
+            paginas.PaginasDePasta(retorno) { pagina ->
+                // Durante a volta a página antiga continua exibindo exatamente as mídias daquele álbum.
+                val album = remember(colecao, pagina) { colecao.albuns.firstOrNull { it.chave == pagina } }
+                val itens = if (album == null) colecao.todos else colecao.pastas[album].orEmpty()
+                val avPasta = this
+                MolduraPasta(pagina, st, avPasta, grade = true, nome = album?.nome.orEmpty(),
+                    legendaDoCard = album != null && !retorno) {
+                    val forma = RoundedCornerShape(14.dp)
+                    LazyVerticalGrid(
+                        columns = celulasGrade(vm.colunas, vm.tamanhoMiniatura),
+                        state = vm.estadoGrade(pagina), modifier = previa.aplicar(Modifier.fillMaxSize()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, padding.calculateBottomPadding() + 12.dp),
+                    ) {
+                        if (pagina == "local:pastas") items(colecao.albuns, key = { it.chave }) { grupo ->
+                            val capa = colecao.pastas.getValue(grupo).first()
+                            val card = remember(grupo) {
+                                DriveFile(grupo.chave, grupo.nome, "application/vnd.google-apps.folder", null, null, null)
+                            }
+                            val abrir = { if (pagina == chave && !TempoGaleria.fechando) biblioteca.aberta = grupo }
+                            ItemGrade(
+                                card, null, false, EstadoArquivo(false, false, null, capa = capa.id),
+                                st, avPasta, av, abrir, abrir, capaLocal = capa,
+                            )
+                        } else items(itens, key = { it.id }) { f ->
+                            val marcada = f.id in selecao
+                            val id = if (f.isVideo) "video-${f.id}" else "foto-${f.id}"
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(forma).background(cor.surfaceVariant)
+                                .then(if (marcada) Modifier.border(3.dp, cor.primary, forma) else Modifier)
+                                .combinedClickable(onLongClick = { selecionar(f) }, onClick = {
+                                    if (pagina == chave && !TempoGaleria.fechando) {
+                                        if (selecao.isNotEmpty()) selecionar(f) else vm.abrirFoto(f, itens, pagina)
+                                    }
+                                })) {
+                                Box(Modifier.fillMaxSize().midiaBounds(id, st, av, miniatura = true)) { CapaLocal(f) }
+                                if (f.isVideo) Row(Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                    .background(Color.Black.copy(alpha = .65f), RoundedCornerShape(8.dp)).padding(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp), tint = Color.White)
+                                    if (f.duracaoLocal > 0) Text(tempo(f.duracaoLocal), color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (marcada) Icon(Icons.Rounded.CheckCircle, tr("Selecionado"),
+                                    Modifier.align(Alignment.TopEnd).padding(7.dp), tint = cor.primary)
+                            }
                         }
-                    }
-                } else items(midias, key = { it.id }) { f ->
-                    val marcada = f.id in selecao
-                    val id = if (f.isVideo) "video-${f.id}" else "foto-${f.id}"
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(forma).background(cor.surfaceVariant)
-                        .then(if (marcada) Modifier.border(3.dp, cor.primary, forma) else Modifier)
-                        .combinedClickable(onLongClick = { selecionar(f) }, onClick = {
-                            if (selecao.isNotEmpty()) selecionar(f) else vm.abrirFoto(f, midias, chave)
-                        })) {
-                        Box(Modifier.fillMaxSize().midiaBounds(id, st, av, miniatura = true)) { CapaLocal(f) }
-                        if (f.isVideo) Row(Modifier.align(Alignment.BottomStart).padding(6.dp)
-                            .background(Color.Black.copy(alpha = .65f), RoundedCornerShape(8.dp)).padding(4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp), tint = Color.White)
-                            if (f.duracaoLocal > 0) Text(tempo(f.duracaoLocal), color = Color.White,
-                                style = MaterialTheme.typography.labelSmall)
-                        }
-                        if (marcada) Icon(Icons.Rounded.CheckCircle, tr("Selecionado"),
-                            Modifier.align(Alignment.TopEnd).padding(7.dp), tint = cor.primary)
                     }
                 }
             }

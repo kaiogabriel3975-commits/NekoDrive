@@ -40,6 +40,9 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.derivedStateOf
 import com.nekodrive.app.ui.mola
 import com.nekodrive.app.ui.transicao
 import androidx.compose.animation.fadeIn
@@ -154,7 +157,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.util.UnstableApi
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.nekodrive.app.data.drive.DriveFile
 import com.nekodrive.app.ui.Animacoes
@@ -824,7 +826,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
 
                 // Ícone de carregamento sempre que o vídeo estiver carregando (inclusive ao reencher o buffer)
                 if (ctrl != null && (ctrl.carregando || !ctrl.pronto) && ctrl.erro == null) {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                    key(atual.id) { ProgressoGaleria(Modifier.align(Alignment.Center)) }
                     if (chromeOk && entrarPip != null && !mostrarVideo) {
                         CirculoVidro(
                             aoClicar = entrarPip,
@@ -931,42 +933,79 @@ private suspend fun AwaitPointerEventScope.tratarPinca(
     aoSoltar()
 }
 
-private class FonteFoto(val local: java.io.File?)
+private data class FonteFoto(val local: java.io.File?)
 
 // A moldura muda de proporção durante a transição. Preencha o recorte da grade
 // quando a proporção final for conhecida e preserve a mídia inteira até lá.
 private fun escalaDaMidia(razao: Float?): ContentScale =
     if (razao != null && razao > 0f) ContentScale.Crop else ContentScale.Fit
 
+/** Evita um único lampejo do indicador sem atrasar a reprodução ou o botão de PiP. */
+@Composable
+private fun ProgressoGaleria(modifier: Modifier) {
+    var visivel by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(250)
+        visivel = true
+    }
+    AnimatedVisibility(
+        visible = visivel, modifier = modifier,
+        enter = Animacoes.entrada(fadeIn(transicao(100))), exit = androidx.compose.animation.ExitTransition.None,
+    ) { CircularProgressIndicator(color = Color.White) }
+}
+
+/** A mídia real já desenha por baixo. Desvanecer só a camada de cima evita um quadro escuro.
+ * Também funciona quando o original vem da memória antes de terminar a abertura. */
+@Composable
+internal fun DissolverPrevia(pronta: Boolean, conteudo: @Composable () -> Unit) {
+    val alfa = remember { Animatable(1f) }
+    val terminou by remember { derivedStateOf { alfa.value <= 0f } }
+    LaunchedEffect(pronta, Animacoes.modo) {
+        if (!pronta) alfa.snapTo(1f)
+        else alfa.animateTo(0f, Animacoes.espec(transicao(210), transicao(115)))
+    }
+    if (!pronta || (!terminou && !Animacoes.sem)) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (pronta) alfa.value else 1f }) {
+            conteudo()
+        }
+    }
+}
+
 @Composable
 private fun PreviaGaleria(
     f: DriveFile,
     token: String?,
     escalaMidia: ContentScale,
-    mostrarProgresso: Boolean,
+    pronta: Boolean,
     desfocar: Boolean,
     aoCarregar: (Drawable) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val soCache = LocalMiniaturasSoCache.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (f.thumbnailLink != null || f.uriLocal != null) {
-            val pedido = remember(f, token, soCache) {
-                if (f.uriLocal != null) return@remember pedidoMiniaturaLocal(ctx, f)
-                val chave = "miniatura-thumb-${f.id}-${f.modifiedTime}"
-                ImageRequest.Builder(ctx)
-                    .data(f.thumbnailLink)
-                    .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
-                    .size(480, 480)
-                    .diskCacheKey(chave).memoryCacheKey(chave)
-                    .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
-                    .build()
-            }
-            val imagem = if (desfocar) Modifier.fillMaxSize().blurPrevia() else Modifier.fillMaxSize()
-            AsyncImage(pedido, f.name, imagem, contentScale = escalaMidia,
-                onSuccess = { aoCarregar(it.result.drawable) })
+    if (f.thumbnailLink == null && f.uriLocal == null) return
+    var exibida by remember(f.id) { mutableStateOf(false) }
+    // Uma miniatura que chegou depois do original nunca deve cobri-lo.
+    if (pronta && !exibida) return
+    DissolverPrevia(pronta) {
+        val pedido = remember(f, token, soCache) {
+            if (f.uriLocal != null) return@remember pedidoMiniaturaLocal(ctx, f)
+            val chave = "miniatura-thumb-${f.id}-${f.modifiedTime}"
+            ImageRequest.Builder(ctx)
+                .data(f.thumbnailLink)
+                .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
+                .size(480, 480)
+                .diskCacheKey(chave).memoryCacheKey(chave)
+                .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
+                .build()
         }
-        if (mostrarProgresso) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
+        val intensidade by animateFloatAsState(
+            if (desfocar) 1f else 0f, Animacoes.espec(transicao(150), transicao(90)), label = "blurPrevia",
+        )
+        AsyncImage(pedido, f.name, Modifier.fillMaxSize().blurPrevia { intensidade }, contentScale = escalaMidia,
+            onSuccess = {
+                exibida = true
+                if (!pronta) aoCarregar(it.result.drawable)
+            })
     }
 }
 
@@ -1081,15 +1120,14 @@ private fun PaginaFoto(
                     caixa.then(origem)
                         .let { movimento.aplicar(it, compartilhar) },
                 ) {
-                    if (fonte == null) {
-                        PreviaGaleria(f, token, escalaMidia, ehAtual, desfocar = ehAtual) { carregada[0] = it }
-                    } else {
+                    var pronta by remember(f.id, fonte) { mutableStateOf(false) }
+                    var falhou by remember(f.id, fonte) { mutableStateOf(false) }
+                    if (fonte != null) {
                         // Não troca a resolução de uma foto já aberta em resposta aos próprios quadros de zoom.
                         val ladoAlvo = LocalQualidade.current.ladoFoto
                         val ladoFoto = remember(f.id) { ladoAlvo }
                         val chave = "foto-${f.id}-${f.modifiedTime}"
-                        val semAnimacao = Animacoes.sem
-                        val original = remember(ctx, chave, fonte.local, token, ladoFoto, semAnimacao) {
+                        val original = remember(ctx, chave, fonte.local, token, ladoFoto) {
                             ImageRequest.Builder(ctx)
                                 .data(f.uriLocal?.let(Uri::parse) ?: fonte.local ?: "https://www.googleapis.com/drive/v3/files/${f.id}?alt=media")
                                 .apply {
@@ -1101,13 +1139,14 @@ private fun PaginaFoto(
                                 .size(ladoFoto, ladoFoto)
                                 .scale(coil.size.Scale.FIT)
                                 .emLoop()
-                                .crossfade(!semAnimacao)
+                                .crossfade(false)
                                 .build()
                         }
-                        SubcomposeAsyncImage(
+                        AsyncImage(
                             model = original, contentDescription = f.name,
                             modifier = Modifier.fillMaxSize(), contentScale = escalaMidia,
                             onSuccess = { s ->
+                                pronta = true
                                 carregada[0] = s.result.drawable
                                 val tam = s.painter.intrinsicSize
                                 if (tam.isSpecified && tam.width > 0f && tam.height > 0f) proporcao = tam.width / tam.height
@@ -1115,9 +1154,14 @@ private fun PaginaFoto(
                                     GifLeve.agendar(ctx, f.id, f.modifiedTime, chave)
                                 }
                             },
-                            loading = { PreviaGaleria(f, token, escalaMidia, true, desfocar = ehAtual) { carregada[0] = it } },
-                            error = { PreviaGaleria(f, token, escalaMidia, false, desfocar = false) { carregada[0] = it } },
+                            onError = { falhou = true },
                         )
+                    }
+                    PreviaGaleria(f, token, escalaMidia, pronta, desfocar = ehAtual && !falhou) {
+                        carregada[0] = it
+                    }
+                    if (ehAtual && !pronta && !falhou) {
+                        ProgressoGaleria(Modifier.align(Alignment.Center).size(32.dp))
                     }
                 }
             }
@@ -1260,11 +1304,9 @@ private fun PaginaVideo(
                         )
                     }
                 }
-                // Por cima da textura até o primeiro quadro, nunca durante rebuffer ou pausa.
-                if ((f.thumbnailLink != null || f.uriLocal != null) && ctrl?.primeiroQuadro != true) {
-                    PreviaGaleria(f, token, escalaMidia, mostrarProgresso = false,
-                        desfocar = ctrl != null && ctrl.erro == null)
-                }
+                // O primeiro quadro, e não o estado de buffer, libera a dissolução da prévia.
+                PreviaGaleria(f, token, escalaMidia, pronta = ctrl?.primeiroQuadro == true,
+                    desfocar = ctrl != null && ctrl.erro == null)
               }
             }
         }

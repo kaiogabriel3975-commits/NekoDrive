@@ -20,11 +20,11 @@ internal fun raioPreviaDp(lado: Float, janela: Int, leve: Boolean): Float {
 
 /** Somente na miniatura ampliada. O indicador de progresso e a mídia real ficam fora da camada. */
 @Composable
-internal fun Modifier.blurPrevia(): Modifier {
-    if (android.os.Build.VERSION.SDK_INT < 31) return previaAndroid11()
+internal fun Modifier.blurPrevia(intensidade: () -> Float = { 1f }): Modifier {
+    if (android.os.Build.VERSION.SDK_INT < 31) return previaAndroid11(intensidade)
     val janela = LocalView.current
     return graphicsLayer {
-        val raio = raioPreviaDp(size.maxDimension, minOf(janela.width, janela.height), Animacoes.leves).dp.toPx()
+        val raio = raioPreviaDp(size.maxDimension, minOf(janela.width, janela.height), Animacoes.leves).dp.toPx() * intensidade()
         renderEffect = if (raio >= 0.5f) BlurEffect(raio, raio, TileMode.Clamp) else null
     }
 }
