@@ -217,7 +217,10 @@ internal fun tempo(ms: Long): String {
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, av: AnimatedVisibilityScope) {
+fun Galeria(
+    vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, av: AnimatedVisibilityScope,
+    abrindo: Boolean,
+) {
     if (dados.fotos.isEmpty()) return
     val ctx = LocalContext.current
     val activity = remember(ctx) { ctx.encontrarActivity() }
@@ -261,12 +264,28 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     val movimento = remember(scope, expansao) { MovimentoGaleria(scope, expansao) }
     val ctrlRef = remember { mutableStateOf<ControleVideo?>(null) }
-    var fechando by remember { mutableStateOf(false) }
+    // O overlay de sharedBounds ignora o recorte do pager. Ao deslizar, só o pager
+    // posiciona as páginas, mesmo se a grade ainda estiver saindo por baixo.
+    val idInicial = remember { atual.id }
+    var idSaida by remember { mutableStateOf<String?>(null) }
+    val fechando = idSaida != null
+    val deslizando by remember(pager) {
+        derivedStateOf { pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f }
+    }
+    var aberturaInterrompida by remember { mutableStateOf(false) }
+    if (abrindo && deslizando) SideEffect { aberturaInterrompida = true }
+    val idCompartilhado = midiaCompartilhada(
+        idInicial, atual.id, abrindo, deslizando, aberturaInterrompida, idSaida,
+    )
     DisposableEffect(Unit) { onDispose { TempoGaleria.fechando = false } }
 
     fun fechar(velocidade: Float = 0f, vx: Float = 0f) {
-        if (fechando) return
-        fechando = true
+        if (idSaida != null) return
+        // O gesto de voltar pode chegar antes do fim da inércia. Fixe o mesmo
+        // arquivo para o destino na grade e para a animação da página visível.
+        val indice = pager.currentPage.coerceIn(0, dados.fotos.lastIndex)
+        idSaida = dados.fotos[indice].id
+        vm.indiceFoto(indice)
         movimento.fechar(velocidade, vx)
         ctrlRef.value?.player?.pause()
         vm.fecharFoto()
@@ -316,7 +335,9 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
         LaunchedEffect(ctrl.cast.transmitindo) { ctrl.retomarSeParou() }
     }
 
-    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { vm.indiceFoto(it) } }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { if (idSaida == null) vm.indiceFoto(it) }
+    }
     LaunchedEffect(atual.id) { controles = true; zoomado = false; menu = 0 }
 
     // Reflexos reativos ao vídeo: enquanto toca, 4 vezes por segundo uma amostra minúscula do quadro atual
@@ -581,7 +602,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                     f = f,
                                     ctrl = if (i == ativa) ctrl else null,
                                     token = if (doAparelho) null else vm.token,
-                                    compartilhar = i == ativa,
+                                    compartilhar = f.id == idCompartilhado,
                                     movimento = movimento,
                                     st = st,
                                     av = av,
@@ -604,7 +625,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                     fonte = fonte,
                                     token = if (doAparelho) null else vm.token,
                                     ehAtual = i == ativa,
-                                    compartilhar = i == ativa,
+                                    compartilhar = f.id == idCompartilhado,
                                     movimento = movimento,
                                     st = st,
                                     av = av,
@@ -931,6 +952,18 @@ private suspend fun AwaitPointerEventScope.tratarPinca(
         }
     } while (evento.changes.any { it.pressed })
     aoSoltar()
+}
+
+/** Não parear páginas novas com as miniaturas que ainda estão saindo.
+ * Depois da abertura, a página em repouso pode preparar a próxima volta. */
+internal fun midiaCompartilhada(
+    inicial: String, atual: String, abrindo: Boolean, deslizando: Boolean,
+    interrompida: Boolean, saida: String?,
+): String? = when {
+    saida != null -> saida
+    deslizando -> null
+    abrindo && (interrompida || atual != inicial) -> null
+    else -> atual
 }
 
 private data class FonteFoto(val local: java.io.File?)

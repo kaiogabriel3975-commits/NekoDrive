@@ -3,6 +3,7 @@ package com.nekodrive.app
 import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.ui.geometry.Offset
 import com.nekodrive.app.ui.galeria.SaidaGaleria
+import com.nekodrive.app.ui.galeria.midiaCompartilhada
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.abs
@@ -11,6 +12,20 @@ class SaidaGaleriaTest {
     private val origem = Offset(0.037f, 0.085f)
     private val velocidade = Offset(0.18f, 0.32f)
     private val impulso = Offset(0.34f, 0.67f)
+
+    @Test fun deslizeInterrompeAberturaSemAnimarOutrasMiniaturas() {
+        assertEquals("a", midiaCompartilhada("a", "a", true, false, false, null))
+        assertNull(midiaCompartilhada("a", "a", true, true, false, null))
+        assertNull(midiaCompartilhada("a", "b", true, false, false, null))
+        assertNull(midiaCompartilhada("a", "a", true, false, true, null))
+        assertNull(midiaCompartilhada("a", "c", false, true, true, null))
+        assertEquals("c", midiaCompartilhada("a", "c", false, false, true, null))
+    }
+
+    @Test fun fecharDuranteInerciaUsaAImagemVisivelMesmoAntesDoRepouso() {
+        assertEquals("c", midiaCompartilhada("a", "b", true, true, true, "c"))
+        assertEquals("c", midiaCompartilhada("a", "d", false, false, true, "c"))
+    }
 
     @Test fun mantemPoseEnquantoAguardaMiniatura() {
         for (abertura in listOf(0.15f, 0.5f, 1f)) {

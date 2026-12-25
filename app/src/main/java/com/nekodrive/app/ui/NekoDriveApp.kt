@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
@@ -281,8 +282,8 @@ fun NekoDriveApp() {
         ) {
         SharedTransitionLayout {
             val st = this
-            AnimatedContent(
-                targetState = vm.visualizador != null,
+            val galeria = updateTransition(vm.visualizador != null, label = "galeria")
+            galeria.AnimatedContent(
                 // A galeria só se dissolve por cima: a tela de trás não se move nem esmaece
                 transitionSpec = {
                     // Sem fade: a miniatura expande opaca e a galeria fecha sobre a tela de trás, que não se move
@@ -292,12 +293,11 @@ fun NekoDriveApp() {
                         (EnterTransition.None togetherWith ExitTransition.None).apply { targetContentZIndex = -1f }
                     }
                 },
-                label = "galeria",
             ) { aberta ->
                 val av = this
                 val dados = vm.visualizador ?: ultimo.value
                 if (aberta && dados != null) {
-                    Galeria(vm, dados, st, av)
+                    Galeria(vm, dados, st, av, abrindo = !galeria.currentState && galeria.targetState)
                 } else {
                     Principal(
                         vm = vm,
