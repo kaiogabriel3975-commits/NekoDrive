@@ -939,8 +939,19 @@ private suspend fun AwaitPointerEventScope.tratarPinca(
 
 private class FonteFoto(val local: java.io.File?)
 
+// A moldura muda de proporção durante a transição. Preencha o recorte da grade
+// quando a proporção final for conhecida e preserve a mídia inteira até lá.
+private fun escalaDaMidia(razao: Float?): ContentScale =
+    if (razao != null && razao > 0f) ContentScale.Crop else ContentScale.Fit
+
 @Composable
-private fun PreviaGaleria(f: DriveFile, token: String?, mostrarProgresso: Boolean, aoCarregar: (Drawable) -> Unit) {
+private fun PreviaGaleria(
+    f: DriveFile,
+    token: String?,
+    escalaMidia: ContentScale,
+    mostrarProgresso: Boolean,
+    aoCarregar: (Drawable) -> Unit,
+) {
     val ctx = LocalContext.current
     val soCache = LocalMiniaturasSoCache.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -955,7 +966,7 @@ private fun PreviaGaleria(f: DriveFile, token: String?, mostrarProgresso: Boolea
                     .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
                     .build()
             }
-            AsyncImage(pedido, f.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+            AsyncImage(pedido, f.name, Modifier.fillMaxSize(), contentScale = escalaMidia,
                 onSuccess = { aoCarregar(it.result.drawable) })
         }
         if (mostrarProgresso) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
@@ -1009,6 +1020,7 @@ private fun PaginaFoto(
     val origem = if (compartilhar) Modifier.midiaBounds("foto-${f.id}", st, av, miniatura = false) else Modifier
     // formato real da mídia: a miniatura já carregada na lista (ou a imagem original, se ainda não houver)
     val razao = ProporcoesMidia.obter(f.id) ?: proporcao
+    val escalaMidia = escalaDaMidia(razao)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
@@ -1088,7 +1100,7 @@ private fun PaginaFoto(
                         .clip(if (compartilhar) RoundedCornerShape(raio) else RectangleShape),
                 ) {
                     if (fonte == null) {
-                        PreviaGaleria(f, token, ehAtual) { carregada[0] = it }
+                        PreviaGaleria(f, token, escalaMidia, ehAtual) { carregada[0] = it }
                     } else {
                         // Não troca a resolução de uma foto já aberta em resposta aos próprios quadros de zoom.
                         val ladoAlvo = LocalQualidade.current.ladoFoto
@@ -1112,7 +1124,7 @@ private fun PaginaFoto(
                         }
                         SubcomposeAsyncImage(
                             model = original, contentDescription = f.name,
-                            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(), contentScale = escalaMidia,
                             onSuccess = { s ->
                                 carregada[0] = s.result.drawable
                                 val tam = s.painter.intrinsicSize
@@ -1121,8 +1133,8 @@ private fun PaginaFoto(
                                     GifLeve.agendar(ctx, f.id, f.modifiedTime, chave)
                                 }
                             },
-                            loading = { PreviaGaleria(f, token, true) { carregada[0] = it } },
-                            error = { PreviaGaleria(f, token, false) { carregada[0] = it } },
+                            loading = { PreviaGaleria(f, token, escalaMidia, true) { carregada[0] = it } },
+                            error = { PreviaGaleria(f, token, escalaMidia, false) { carregada[0] = it } },
                         )
                     }
                 }
@@ -1170,6 +1182,7 @@ private fun PaginaVideo(
     }
     val origem = if (compartilhar) Modifier.midiaBounds("video-${f.id}", st, av, miniatura = false) else Modifier
     val razao = ctrl?.takeIf { it.pronto }?.proporcao ?: ProporcoesMidia.obter(f.id)
+    val escalaMidia = escalaDaMidia(razao)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
@@ -1262,7 +1275,7 @@ private fun PaginaVideo(
                 // ao fechar, com o vídeo pronto, só o vídeo diminui (a miniatura entra depois, na troca)
                 val soVideo = TempoGaleria.fechando && ctrl != null && ctrl.pronto
                 if (f.thumbnailLink != null && !soVideo) {
-                    PreviaGaleria(f, token, false) { miniaturaCarregada[0] = it }
+                    PreviaGaleria(f, token, escalaMidia, false) { miniaturaCarregada[0] = it }
                 }
                 if (ctrl != null) {
                     key(ctrl) {
