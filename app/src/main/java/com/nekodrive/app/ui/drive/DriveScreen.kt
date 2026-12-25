@@ -1,10 +1,11 @@
+@file:OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
+
 package com.nekodrive.app.ui.drive
 
 import com.nekodrive.app.data.tr
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.height
 import com.nekodrive.app.ui.galeria.LocalLuz
 import com.nekodrive.app.ui.galeria.LocalLuzPrincipal
@@ -111,7 +112,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import coil.request.CachePolicy
 import com.nekodrive.app.ui.Animacoes
 import com.nekodrive.app.ui.DialogRenomear
-import com.nekodrive.app.ui.LocalAnimarGifs
+import com.nekodrive.app.ui.LocalGifsAtivos
+import android.graphics.drawable.BitmapDrawable
 import com.nekodrive.app.ui.LocalFundoCard
 import com.nekodrive.app.ui.LocalRenovarCapa
 import com.nekodrive.app.ui.LocalMiniaturasSoCache
@@ -343,37 +345,6 @@ fun DriveScreen(
         else arquivoExterno = f
     }
     val chave = if (vm.buscando) "busca" else vm.pilha.last().id
-
-    // A toolbar principal é iluminada pelas miniaturas visíveis da lista (cor e posição de cada uma)
-    val luzPrincipal = LocalLuzPrincipal.current
-    val estadoG = vm.estadoGrade(chave)
-    val estadoL = vm.estadoLista(chave)
-    SideEffect {
-        luzPrincipal?.movendo = { if (gradeExibida) estadoG.isScrollInProgress else estadoL.isScrollInProgress }
-        luzPrincipal?.fontes = { col ->
-            fun fonte(chaveItem: Any, x0: Float, y0: Float, x1: Float, y1: Float) {
-                val id = chaveItem as? String ?: return
-                val dom = CoresMidia.obter(id) ?: return
-                col.fonte(x0, y0, x1, y1, dom, CoresMidia.obterForte(id) ?: dom)
-            }
-            if (gradeExibida) {
-                estadoG.layoutInfo.visibleItemsInfo.forEach {
-                    fonte(it.key, it.offset.x.toFloat(), it.offset.y.toFloat(), (it.offset.x + it.size.width).toFloat(), (it.offset.y + it.size.height).toFloat())
-                }
-            } else {
-                val larg = luzPrincipal?.largura ?: 0f
-                estadoL.layoutInfo.visibleItemsInfo.forEach {
-                    fonte(it.key, 0f, it.offset.toFloat(), larg, (it.offset + it.size).toFloat())
-                }
-            }
-        }
-    }
-    DisposableEffect(luzPrincipal) {
-        onDispose {
-            luzPrincipal?.fontes = null
-            luzPrincipal?.movendo = { false }
-        }
-    }
 
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
@@ -812,7 +783,6 @@ private fun Miniatura(
 ) {
     val context = LocalContext.current
     val ehGif = f.mimeType == "image/gif"
-    val animarGifs = LocalAnimarGifs.current
     val soCache = LocalMiniaturasSoCache.current
     val progresso = estado.progresso
     val comProgresso = progresso != null && progresso >= 0f
@@ -827,28 +797,19 @@ private fun Miniatura(
         val capa = estado.capa
         if (f.isFolder && capa != null) {
             // pasta com capa: a foto escolhida preenche o espaço, com um selo de pasta no canto
-            if (!capaNoCard) CapaPasta(capa, token, f.name, Modifier.fillMaxSize(), link = estado.capaLink)
-        } else if (!f.isFolder && (f.thumbnailLink != null || ehGif)) {
-            // GIFs animam na miniatura, em baixa resolução e sem reduzir os quadros por segundo
-            // GIF animado (ajuste ligado) vem do arquivo; senão usa a miniatura estática do Drive, que é bem mais leve
-            val animar = ehGif && animarGifs
-            val doArquivo = animar || (ehGif && f.thumbnailLink == null)
+            if (!capaNoCard) CapaPasta(capa, token, f.name, Modifier.fillMaxSize(), link = estado.capaLink, idPasta = f.id)
+        } else if (!f.isFolder && f.thumbnailLink != null) {
             val semAnimacao = Animacoes.sem
-            // GIF leve já gerado (ver GifLeve): é um arquivo local pequeno, usado no lugar do GIF original
-            val leve = remember(f.id, f.modifiedTime, animar) {
-                if (animar) GifLeve.pronto(context, f.id, f.modifiedTime) else null
-            }
-            val chaveOriginal = "miniatura-arq-${f.id}-${f.modifiedTime}"
-            // remember: o pedido não é remontado a cada recomposição do item
-            val request = remember(context, f.id, f.modifiedTime, f.thumbnailLink, doArquivo, animar, token, soCache, semAnimacao, leve) {
-                val chave = "miniatura-${if (doArquivo) "arq" else "thumb"}-${f.id}-${f.modifiedTime}"
+            val luz = LocalLuzPrincipal.current
+            val escopo = rememberCoroutineScope()
+            val versao = f.md5 ?: f.modifiedTime
+            val request = remember(context, f.id, f.modifiedTime, f.thumbnailLink, token, soCache, semAnimacao) {
+                val chave = "miniatura-thumb-${f.id}-${f.modifiedTime}"
                 ImageRequest.Builder(context)
-                    .data(leve ?: if (doArquivo) "https://www.googleapis.com/drive/v3/files/${f.id}?alt=media" else f.thumbnailLink)
-                    .apply { if (token != null && leve == null) addHeader("Authorization", "Bearer $token") }
-                    .apply { if (animar) { size(256, 256); emLoop() } }
-                    // chave estável: a miniatura guardada continua valendo mesmo quando o link do Drive muda
+                    .data(f.thumbnailLink)
+                    .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
                     .diskCacheKey(chave)
-                    .memoryCacheKey(if (leve != null) "miniatura-leve-${f.id}-${f.modifiedTime}" else chave)
+                    .memoryCacheKey(chave)
                     .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
                     .allowHardware(false)
                     .crossfade(!semAnimacao)
@@ -857,13 +818,16 @@ private fun Miniatura(
             AsyncImage(
                 request, f.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
                 onSuccess = { s ->
-                    if (f.isImage || f.isVideo) ProporcoesMidia.guardar(f.id, s.result.drawable)
-                    // o GIF inteiro acabou de chegar: gera a versão leve para as próximas aberturas
-                    if (animar && leve == null) GifLeve.agendar(context, f.id, f.modifiedTime, chaveOriginal)
-                    if (aoCor != null) runCatching {
-                        val cores = coresDaImagem(s.result.drawable)
-                        if (cores.forte != Color.Unspecified) CoresMidia.guardarForte(f.id, cores.forte)
-                        aoCor(cores.dominante)
+                    val drawable = s.result.drawable
+                    if (f.isImage || f.isVideo) ProporcoesMidia.guardar(f.id, drawable)
+                    if (aoCor != null && drawable is BitmapDrawable) {
+                        val pronta = CoresMidia.atual(f.id, versao)
+                        if (pronta != null) aoCor(pronta.dominante)
+                        else escopo.launch {
+                            val cores = CoresMidia.analisar(f.id, versao, drawable.bitmap)
+                            aoCor(cores.dominante)
+                            luz?.mudou()
+                        }
                     }
                 },
             )
@@ -877,6 +841,26 @@ private fun Miniatura(
             Icon(
                 icone, contentDescription = null, modifier = Modifier.size(tamanhoIcone),
                 tint = if (f.isFolder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // A miniatura estática fica por baixo, inclusive se a animação falhar ou a rede estiver bloqueada.
+        if (ehGif && f.id in LocalGifsAtivos.current) {
+            val leve = LocalGifsAtivos.current[f.id]
+            val chave = "miniatura-arq-${f.id}-${f.modifiedTime}"
+            val animado = remember(context, chave, leve, token, soCache) {
+                ImageRequest.Builder(context)
+                    .data(leve ?: "https://www.googleapis.com/drive/v3/files/${f.id}?alt=media")
+                    .apply { if (token != null && leve == null) addHeader("Authorization", "Bearer $token") }
+                    .size(256, 256).emLoop()
+                    .diskCacheKey(chave)
+                    .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
+                    .build()
+            }
+            AsyncImage(animado, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                onSuccess = {
+                    ProporcoesMidia.guardar(f.id, it.result.drawable)
+                    if (leve == null) GifLeve.agendar(context, f.id, f.modifiedTime, chave)
+                },
             )
         }
         }
@@ -909,6 +893,7 @@ private val EstiloBotaoCancelar = HazeStyle(
 /** Círculo com blur sobre a miniatura (X para cancelar) com o progresso do download em anel ao redor. */
 @Composable
 private fun BotaoCancelarDownload(progresso: Float, haze: HazeState?, aoCancelar: (() -> Unit)?) {
+    val escala = com.nekodrive.app.ui.escalaVidro()
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // acompanha o tamanho da miniatura (grade grande, média ou lista), sem ficar minúsculo nem enorme
         val lado = (minOf(maxWidth, maxHeight) * 0.46f).coerceIn(24.dp, 44.dp)
@@ -923,7 +908,7 @@ private fun BotaoCancelarDownload(progresso: Float, haze: HazeState?, aoCancelar
             Box(
                 Modifier.size(lado).clip(CircleShape)
                     .then(
-                        if (haze != null) Modifier.hazeEffect(state = haze, style = EstiloBotaoCancelar) { blurEnabled = true }
+                        if (haze != null) Modifier.hazeEffect(state = haze, style = EstiloBotaoCancelar) { inputScale = escala; blurEnabled = true }
                         else Modifier.background(Color.Black.copy(alpha = 0.6f)),
                     )
                     .then(if (aoCancelar != null) Modifier.clickable(onClickLabel = tr("Cancelar download"), onClick = aoCancelar) else Modifier),
@@ -954,7 +939,7 @@ private fun CapaPasta(
     nome: String,
     modifier: Modifier,
     aoCarregar: () -> Unit = {},
-    link: String? = null, // capa em vídeo: miniatura que o Drive gera (foto: baixa o arquivo)
+    link: String? = null,
     idPasta: String? = null,
 ) {
     val context = LocalContext.current
@@ -963,19 +948,20 @@ private fun CapaPasta(
     val renovar = LocalRenovarCapa.current
     val pedido = remember(capa, link, token, soCache, semAnimacao) {
         ImageRequest.Builder(context)
+            // Sem link, o endereço antigo serve exclusivamente para ler capas já em disco.
             .data(link ?: "https://www.googleapis.com/drive/v3/files/$capa?alt=media")
             .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
             .size(480, 480)
             .diskCacheKey("capa-$capa")
             .memoryCacheKey("capa-$capa")
-            .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
+            .networkCachePolicy(if (soCache || link == null) CachePolicy.DISABLED else CachePolicy.ENABLED)
             .crossfade(!semAnimacao)
             .build()
     }
     AsyncImage(
         pedido, nome, modifier, contentScale = ContentScale.Crop,
         onSuccess = { aoCarregar() },
-        onError = { if (link != null && idPasta != null) renovar(idPasta) },
+        onError = { if (!soCache && idPasta != null) renovar(idPasta) },
     )
 }
 
@@ -991,7 +977,9 @@ private fun tintaMidia(f: DriveFile, neutro: Color, textoNeutro: Color): TintaMi
     // ajuste "Fundo dos cards": 0 cor da mídia, 1 neutro (sem cores), 2 miniatura desfocada (texto sempre branco)
     val modo = LocalFundoCard.current
     val midia = f.isImage || f.isVideo
-    var dominante by remember(f.id) { mutableStateOf(CoresMidia.obter(f.id)) }
+    val versao = f.md5 ?: f.modifiedTime
+    var dominante by remember(f.id, versao) { mutableStateOf(CoresMidia.atual(f.id, versao)?.dominante) }
+    val extrair = midia && (modo == 0 || LocalLuzPrincipal.current != null)
     // um toque de preto (22%) deixa o card mais escuro e o texto branco mais legível
     val alvoFundo = if (modo != 0) neutro else dominante?.let { lerp(lerp(tema.surfaceVariant, it, 0.55f), Color.Black, 0.22f) } ?: neutro
     val fundo by animateColorAsState(alvoFundo, Animacoes.espec(tween(700), tween(150)), label = "corCard")
@@ -1002,10 +990,9 @@ private fun tintaMidia(f: DriveFile, neutro: Color, textoNeutro: Color): TintaMi
         else -> Color.White
     }
     val texto by animateColorAsState(alvoTexto, Animacoes.espec(tween(700), tween(150)), label = "corTexto")
-    val aoCor: ((Color) -> Unit)? = if (f.isImage || f.isVideo) {
+    val aoCor: ((Color) -> Unit)? = if (extrair) {
         { c ->
             if (c != Color.Unspecified) {
-                CoresMidia.guardar(f.id, c)
                 dominante = c
             }
         }

@@ -80,7 +80,7 @@ fun FavoritosScreen(
     LaunchedEffect(vm.contaAtual?.email) { vm.carregarFavoritos() }
     val rebote = rememberRebote(carregando = vm.carregandoFavoritos, aoAtualizar = { vm.carregarFavoritos(forcar = true) })
 
-    val lista = vm.favoritosItens.filter { it.id !in vm.indisponiveis }
+    val lista = vm.favoritosVisiveis
     val aoTocar: (DriveFile) -> Unit = { f ->
         if (vm.selecionados.isNotEmpty()) vm.alternarSelecao(f)
         else if (f.isFolder) aoAbrirPasta(f)

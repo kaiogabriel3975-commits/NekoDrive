@@ -1,6 +1,8 @@
 package com.nekodrive.app.data
 
 import android.content.Context
+import com.nekodrive.app.ui.Perfil
+import com.nekodrive.app.ui.PreferenciaVisual
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +10,21 @@ import androidx.compose.runtime.setValue
 /** Preferências de visualização (grade/lista, ordenação) e ajustes do app. */
 class ViewPrefs(context: Context) {
     private val p = context.getSharedPreferences("view", Context.MODE_PRIVATE)
+
+    // O perfil depende do hardware, então não é enviado pelo ConfigSync.
+    private val desempenho = context.getSharedPreferences("desempenho", Context.MODE_PRIVATE)
+    var preferenciaVisual: PreferenciaVisual
+        get() = PreferenciaVisual(
+            perfil = Perfil.entries.find { it.name == desempenho.getString("perfil", null) } ?: Perfil.AUTOMATICO,
+            escala = desempenho.getInt("escala", 50),
+            fps = desempenho.getInt("fps", 30),
+            gifs = desempenho.getInt("gifs", 3),
+            decodificacoes = desempenho.getInt("decodificacoes", 2),
+        )
+        set(v) {
+            desempenho.edit().putString("perfil", v.perfil.name).putInt("escala", v.escala)
+                .putInt("fps", v.fps).putInt("gifs", v.gifs).putInt("decodificacoes", v.decodificacoes).apply()
+        }
 
     var grade: Boolean
         get() = p.getBoolean("grade", true)

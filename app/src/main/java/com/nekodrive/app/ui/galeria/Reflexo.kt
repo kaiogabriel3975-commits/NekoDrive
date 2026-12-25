@@ -5,6 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import com.nekodrive.app.ui.LocalQualidade
+import kotlinx.coroutines.channels.Channel
+import android.os.SystemClock
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,12 +67,13 @@ class AmbienteLuz {
     var pager: PagerState? = null
     var fotos: List<DriveFile> = emptyList()
     var zoomado: () -> Boolean = { false }
-    var videoTocando = false
     val vivas = HashMap<String, CoresImagem>() // cores do quadro atual do vídeo, enquanto toca
 
     // tela principal (ou qualquer outra): quem usa informa as fontes e quando há movimento
-    var fontes: ((ColetorLuz) -> Unit)? = null
-    var movendo: () -> Boolean = { false }
+    internal var fontes: ((FontesLuz) -> Unit)? = null
+    internal val pecas = mutableSetOf<ColetorLuz>()
+    internal val alteracoes = Channel<Unit>(Channel.CONFLATED)
+    fun mudou() { alteracoes.trySend(Unit) }
 
     var largura = 0f
     var altura = 0f
@@ -77,18 +82,16 @@ class AmbienteLuz {
     var origemY = 0f
     var raioDp = 520f // até onde a luz chega
 
-    internal fun emMovimento() = pager?.isScrollInProgress == true || videoTocando || movendo()
-
-    internal fun atualizarAlvo(col: ColetorLuz, raioPx: Float) {
-        col.zerar(raioPx)
-        if (largura > 0f && altura > 0f && col.w > 0f) {
+    internal fun atualizarAlvos(raioPx: Float, grupo: FontesLuz) {
+        for (peca in pecas) peca.zerar(raioPx)
+        if (largura > 0f && altura > 0f) {
             val p = pager
-            if (p != null) coletarGaleria(p, col) else fontes?.invoke(col)
+            if (p != null) coletarGaleria(p, grupo) else fontes?.invoke(grupo)
         }
-        col.fechar()
+        for (peca in pecas) peca.fechar()
     }
 
-    private fun coletarGaleria(pg: PagerState, col: ColetorLuz) {
+    private fun coletarGaleria(pg: PagerState, col: FontesLuz) {
         val l = largura
         val a = altura
         val atual = pg.currentPage
@@ -129,11 +132,53 @@ class AmbienteLuz {
     }
 }
 
+/** A lista visível e suas cores são lidas uma vez para o conjunto de peças. */
+internal class FontesLuz(private val pecas: Set<ColetorLuz>) {
+    fun fonte(l: Float, t: Float, r: Float, b: Float, dom: Color, forte: Color) {
+        for (p in pecas) if (p.w > 0f) p.fonte(l, t, r, b, dom, forte)
+    }
+}
+
+/** Um único relógio por tela. Sem mudanças e sem interpolação pendente, fica suspenso. */
+@Composable
+fun AnimarReflexos(amb: AmbienteLuz) {
+    val fps = LocalQualidade.current.reflexosFps
+    val densidade = LocalDensity.current.density
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(amb, ciclo, fps, densidade, Animacoes.modo) {
+        val grupo = FontesLuz(amb.pecas)
+        val intervalo = (1000L + fps - 1) / fps
+        ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var anterior = 0L
+            var interpolar = false
+            amb.mudou()
+            while (true) {
+                if (!interpolar) amb.alteracoes.receive()
+                val falta = anterior + intervalo - SystemClock.uptimeMillis()
+                if (falta > 0L) delay(falta)
+                val recalcular = amb.alteracoes.tryReceive().isSuccess || !interpolar
+                val agora = SystemClock.uptimeMillis()
+                val dt = ((agora - anterior) / 1000f).coerceIn(0.001f, 0.1f)
+                anterior = agora
+                if (recalcular && amb.pecas.isNotEmpty()) amb.atualizarAlvos(amb.raioDp * densidade, grupo)
+                interpolar = false
+                for (peca in amb.pecas) {
+                    if (peca.suavizar(dt, Animacoes.sem)) {
+                        peca.tique++
+                        interpolar = !Animacoes.sem
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * Luz que chega a uma peça de vidro, por lado (0 cima, 1 direita, 2 baixo, 3 esquerda): cada fonte entra por
  * [fonte], a conta fecha em [fechar] e [suavizar] aproxima o que é desenhado do resultado, aos poucos.
  */
 class ColetorLuz {
+    internal var tique by mutableIntStateOf(0)
     internal var x = 0f
     internal var y = 0f
     internal var w = 0f
@@ -284,40 +329,26 @@ private fun varredura(centro: Offset, graus: Float, cores: List<Color>, paradas:
  */
 @Composable
 fun Modifier.reflexoLuz(amb: AmbienteLuz, canto: Dp? = null): Modifier {
-    val luz = remember { ColetorLuz() }
-    var tique by remember { mutableIntStateOf(0) }
-    val densidade = LocalDensity.current.density
-    val cicloDeVida = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(luz, amb, cicloDeVida) {
-        // Só roda com o app visível (em segundo plano, o laço de 10 por segundo por peça não serve a ninguém).
-        // Ao voltar, recomeça do estado atual da luz.
-        cicloDeVida.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var dt = 0.016f
-            var antes = 0L
-            while (true) {
-                amb.atualizarAlvo(luz, amb.raioDp * densidade)
-                val mexeu = luz.suavizar(dt, Animacoes.sem)
-                if (mexeu) tique++
-                if (mexeu || amb.emMovimento()) {
-                    val t = androidx.compose.runtime.withFrameNanos { it }
-                    dt = if (antes == 0L) 0.016f else ((t - antes) / 1e9f).coerceIn(0.001f, 0.1f)
-                    antes = t
-                } else {
-                    delay(100)
-                    antes = 0L
-                    dt = 0.1f
-                }
-            }
-        }
+    val luz = remember(amb) { ColetorLuz() }
+    DisposableEffect(luz) {
+        amb.pecas.add(luz)
+        amb.mudou()
+        onDispose { amb.pecas.remove(luz) }
     }
     return this
         .onPlaced { c ->
             val p = c.positionInRoot()
-            luz.x = p.x - amb.origemX; luz.y = p.y - amb.origemY
-            luz.w = c.size.width.toFloat(); luz.h = c.size.height.toFloat()
+            val x = p.x - amb.origemX
+            val y = p.y - amb.origemY
+            val w = c.size.width.toFloat()
+            val h = c.size.height.toFloat()
+            if (luz.x != x || luz.y != y || luz.w != w || luz.h != h) {
+                luz.x = x; luz.y = y; luz.w = w; luz.h = h
+                amb.mudou()
+            }
         }
         .drawBehind {
-            if (tique < 0) return@drawBehind // só para esta camada reler o desenho a cada passo
+            if (luz.tique < 0) return@drawBehind // só para esta camada reler o desenho a cada passo
             val w = size.width
             val h = size.height
             val raio = canto?.toPx() ?: (minOf(w, h) / 2f)

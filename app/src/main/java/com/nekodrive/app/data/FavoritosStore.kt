@@ -21,6 +21,8 @@ class FavoritosStore(context: Context) {
                 modifiedTime = o.optString("modifiedTime").ifEmpty { null },
                 thumbnailLink = o.optString("thumbnailLink").ifEmpty { null },
                 md5 = o.optString("md5").ifEmpty { null },
+                larguraVideo = o.optInt("larguraVideo"),
+                alturaVideo = o.optInt("alturaVideo"),
             )
         }
     } catch (e: Exception) {
@@ -38,7 +40,8 @@ class FavoritosStore(context: Context) {
                     .put("size", it.size?.toString() ?: "")
                     .put("modifiedTime", it.modifiedTime ?: "")
                     .put("thumbnailLink", it.thumbnailLink ?: "")
-                    .put("md5", it.md5 ?: ""),
+                    .put("md5", it.md5 ?: "")
+                    .put("larguraVideo", it.larguraVideo).put("alturaVideo", it.alturaVideo),
             )
         }
         p.edit().putString(email, arr.toString()).apply()

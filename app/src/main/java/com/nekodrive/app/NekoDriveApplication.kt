@@ -4,7 +4,6 @@ import android.app.Application
 import android.os.Process
 import coil.ImageLoader
 import coil.ImageLoaderFactory
-import coil.decode.ImageDecoderDecoder
 import com.nekodrive.app.data.AppContainer
 import com.nekodrive.app.diagnostico.AppLogger
 import kotlin.concurrent.thread
@@ -29,6 +28,9 @@ class NekoDriveApplication : Application(), ImageLoaderFactory {
     /** Coil com decodificador de imagens animadas (GIF, WebP animado, AVIF animado). */
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
-            .components { add(ImageDecoderDecoder.Factory()) }
+            .components {
+                add(container.imagens)
+                add(container.imagens.fabrica)
+            }
             .build()
 }

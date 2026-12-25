@@ -20,6 +20,7 @@ import com.nekodrive.app.data.auth.AuthManager
 import com.nekodrive.app.data.drive.DriveFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
@@ -143,9 +144,9 @@ class MidiaCache(private val context: Context, private val auth: AuthManager, li
     private val evictor = EvictorAjustavel(limiteGb * GB)
     private val cache = SimpleCache(File(context.cacheDir, "midia"), evictor, StandaloneDatabaseProvider(context))
 
-    // Resultado de completo() por arquivo ("chave|tamanho"). Qualquer trecho que entra ou sai do cache apaga
-    // as entradas daquele recurso; [mudancas] impede guardar um resultado calculado enquanto o cache mudava.
-    private val memoCompleto = ConcurrentHashMap<String, Boolean>()
+    // Uma entrada por recurso. A invalidação de um trecho não precisa percorrer o mapa inteiro.
+    private data class Conferencia(val tamanho: Long, val completo: Boolean)
+    private val memoCompleto = ConcurrentHashMap<String, Conferencia>()
     private val mudancas = AtomicLong(0)
 
     // Versão (md5) com que cada recurso foi guardado, para notar quando o arquivo mudou no Drive.
@@ -156,8 +157,7 @@ class MidiaCache(private val context: Context, private val auth: AuthManager, li
 
     init {
         evictor.aoMudar = { chave ->
-            val prefixo = "$chave|"
-            memoCompleto.keys.removeIf { it.startsWith(prefixo) }
+            memoCompleto.remove(chave)
             mudancas.incrementAndGet()
         }
     }
@@ -297,13 +297,14 @@ class MidiaCache(private val context: Context, private val auth: AuthManager, li
         if (tam <= 0) return false
         val chave = chave(email, f.id)
         if (!versaoConfere(chave, f)) return false
-        val k = "$chave|$tam"
-        memoCompleto[k]?.let { return it }
+        memoCompleto[chave]?.let { if (it.tamanho == tam) return it.completo }
         val antes = mudancas.get()
         val resultado = cache.isCached(chave, 0, tam)
         if (mudancas.get() == antes) {
             if (memoCompleto.size > LIMITE_MEMO) memoCompleto.clear()
-            memoCompleto[k] = resultado
+            val entrada = Conferencia(tam, resultado)
+            memoCompleto[chave] = entrada
+            if (antes != mudancas.get()) memoCompleto.remove(chave, entrada)
         }
         return resultado
     }
@@ -321,8 +322,9 @@ class MidiaCache(private val context: Context, private val auth: AuthManager, li
 
     /**
      * Junta os trechos (contíguos, começando em 0) num arquivo único em cache/juntar. Só para arquivos pequenos,
-     * como fotos, porque pode ser chamado a partir da tela; o resultado é reaproveitado nas próximas chamadas.
+     * como fotos. Executado em IO. O resultado é reaproveitado nas próximas chamadas.
      */
+    @Synchronized
     private fun juntarTrechos(f: DriveFile, spans: List<CacheSpan>, tam: Long): File? {
         if (tam > LIMITE_JUNTAR_BYTES) return null
         var esperado = 0L
@@ -366,16 +368,11 @@ class MidiaCache(private val context: Context, private val auth: AuthManager, li
             validar(email, f)
             val fonte = fabrica().createDataSourceForDownloading()
             val spec = DataSpec.Builder().setUri(url(f.id)).setKey(chave(email, f.id)).build()
-            val escritor = CacheWriter(fonte, spec, null) { tamanho, baixado, _ ->
+            val job = coroutineContext[Job]
+            CacheWriter(fonte, spec, null) { tamanho, baixado, _ ->
+                job?.ensureActive()
                 if (tamanho > 0) aoProgresso((baixado.toFloat() / tamanho).coerceIn(0f, 1f))
-            }
-            val job: Job? = coroutineContext[Job]
-            val registro = job?.invokeOnCompletion { causa -> if (causa != null) escritor.cancel() }
-            try {
-                escritor.cache()
-            } finally {
-                registro?.dispose()
-            }
+            }.cache()
         }
     }
 

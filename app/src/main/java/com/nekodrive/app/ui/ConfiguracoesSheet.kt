@@ -81,6 +81,33 @@ private fun <T> LinhaOpcoes(
     }
 }
 
+@Composable
+private fun Desempenho(p: PreferenciaVisual, mudar: (PreferenciaVisual) -> Unit) {
+    val qualidade = LocalQualidade.current
+    Secao(tr("Desempenho"))
+    LinhaOpcoes(
+        tr("Perfil deste aparelho"),
+        listOf(
+            tr("Automático") to Perfil.AUTOMATICO, tr("Econômico") to Perfil.ECONOMICO,
+            tr("Equilibrado") to Perfil.EQUILIBRADO, tr("Alta qualidade") to Perfil.ALTA,
+            tr("Personalizado") to Perfil.PERSONALIZADO,
+        ),
+        p.perfil,
+        if (p.perfil == Perfil.AUTOMATICO) tr("Adapta os efeitos e as imagens à fluidez, à temperatura e à economia de bateria.") else null,
+    ) { mudar(p.copy(perfil = it)) }
+    if (p.perfil == Perfil.PERSONALIZADO) {
+        LinhaOpcoes(tr("Resolução do blur"), listOf(25, 50, 75, 100).map { "$it%" to it }, p.escala) { mudar(p.copy(escala = it)) }
+        LinhaOpcoes(tr("Atualização dos reflexos"), listOf(15, 30, 60).map { "$it FPS" to it }, p.fps) { mudar(p.copy(fps = it)) }
+        LinhaOpcoes(tr("GIFs simultâneos"), listOf(0, 1, 2, 3, 4, 6).map { it.toString() to it }, p.gifs) { mudar(p.copy(gifs = it)) }
+        LinhaOpcoes(tr("Decodificações simultâneas"), (1..4).map { it.toString() to it }, p.decodificacoes) { mudar(p.copy(decodificacoes = it)) }
+    } else {
+        Text(
+            tr("Blur a %s%% · Reflexos até %s FPS · Até %s GIFs", qualidade.escala, qualidade.reflexosFps, qualidade.gifs),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** Configurações como tela própria (destino da toolbar). [padding] deixa o conteúdo livre do cabeçalho e da toolbar. */
 @Composable
 fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -> Unit) {
@@ -91,7 +118,9 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
     var sobreAutor by remember { mutableStateOf(false) }
     val contexto = LocalContext.current
     val escopo = rememberCoroutineScope()
-    val usado = remember(vm.versaoCache) { vm.tamanhoCache() }
+    val usado by androidx.compose.runtime.produceState(0L, vm.versaoCache) {
+        value = withContext(Dispatchers.IO) { vm.tamanhoCache() }
+    }
 
     if (confirmarLimpeza) {
         AlertDialog(
@@ -116,6 +145,7 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
         ) {
             Text(tr("Configurações"), style = MaterialTheme.typography.titleLarge)
 
+            Desempenho(vm.preferenciaVisual, vm::definirDesempenho)
             Secao(tr("Aparência"))
             LinhaOpcoes(tr("Tema"), listOf(tr("Sistema") to 0, tr("Claro") to 1, tr("Escuro") to 2), vm.tema) { vm.definirTema(it) }
             // o nome da opção e os nomes dos idiomas ficam nos dois idiomas, para quem escolheu o errado conseguir voltar
@@ -136,7 +166,7 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
             LinhaSwitch(tr("Pastas sempre primeiro"), tr("Desligado, pastas e arquivos se misturam na ordenação"), vm.pastasPrimeiro) {
                 vm.definirPastasPrimeiro(it)
             }
-            LinhaSwitch(tr("Animar GIFs nas miniaturas"), tr("Desligado, mostra só o primeiro quadro e economiza dados e bateria"), vm.animarGifs) {
+            LinhaSwitch(tr("Animar GIFs nas miniaturas"), tr("Ao parar de rolar, anima GIFs pequenos ou com prévia local. Desligado, usa a prévia estática."), vm.animarGifs) {
                 vm.definirAnimarGifs(it)
             }
             LinhaSwitch(tr("Efeito de vidro (blur)"), tr("Desligue se o app ficar pesado em algum aparelho"), vm.vidroAtivo) { vm.definirVidro(it) }

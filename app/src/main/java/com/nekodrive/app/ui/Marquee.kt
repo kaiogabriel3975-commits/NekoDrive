@@ -45,7 +45,7 @@ fun NomeUmaLinha(
     color: Color = Color.Unspecified,
     centralizar: Boolean = false,
 ) {
-    val pausado = LocalMarqueePausado.current
+    val pausado = LocalMarqueePausado.current || LocalRolando.current
     val densidade = LocalDensity.current
     var larguraTexto by remember(texto) { mutableIntStateOf(0) }
     var larguraCaixa by remember { mutableIntStateOf(0) }

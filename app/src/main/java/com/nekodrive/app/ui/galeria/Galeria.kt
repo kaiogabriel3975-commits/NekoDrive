@@ -147,6 +147,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.util.UnstableApi
@@ -157,7 +159,15 @@ import com.nekodrive.app.data.drive.DriveFile
 import com.nekodrive.app.ui.Animacoes
 import com.nekodrive.app.ui.LocalVibrar
 import com.nekodrive.app.ui.LocalVidro
-import com.nekodrive.app.ui.NivelAparelho
+import com.nekodrive.app.ui.LocalAnimarGifs
+import com.nekodrive.app.ui.LocalRolando
+import com.nekodrive.app.ui.LocalQualidade
+import com.nekodrive.app.ui.LocalMiniaturasSoCache
+import com.nekodrive.app.data.cache.GifLeve
+import coil.request.CachePolicy
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.nekodrive.app.ui.NomeUmaLinha
 import com.nekodrive.app.ui.Vidro
 import com.nekodrive.app.ui.abrirComOutroApp
@@ -324,8 +334,9 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
         ctrl?.iniciar()
         onDispose { ctrl?.liberar() }
     }
-    LaunchedEffect(ctrl) {
-        if (ctrl != null) {
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ctrl, ciclo) {
+        if (ctrl != null) ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 ctrl.passo(!arrastandoSlider)
                 delay(300)
@@ -346,25 +357,40 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
 
     // Reflexos reativos ao vídeo: enquanto toca, 4 vezes por segundo uma amostra minúscula do quadro atual
     // atualiza as cores que iluminam o vidro (pausado, uma amostra basta)
-    luz.videoTocando = ctrl?.tocando == true
+    if (vm.reflexoPilula) {
+        AnimarReflexos(luz)
+        LaunchedEffect(luz, pager, dados.fotos) {
+            snapshotFlow { Triple(pager.currentPage, pager.currentPageOffsetFraction, zoomado) }
+                .collect { luz.mudou() }
+        }
+    }
     // Só há vidro para iluminar quando os controles estão na tela: com eles ocultos (ou em PiP) a amostragem
     // para. Ao voltarem, o efeito reinicia e a primeira amostra sai na hora, antes de a pílula aparecer.
-    val vidroVisivel = controles && !emPip
-    LaunchedEffect(ctrl, ctrl?.pronto, ctrl?.tocando, atual.id, vidroVisivel) {
+    val vidroVisivel = vm.reflexoPilula && controles && !emPip
+    LaunchedEffect(ctrl, ctrl?.pronto, ctrl?.tocando, atual.id, vidroVisivel, ciclo) {
         val c = ctrl ?: return@LaunchedEffect
         if (!vidroVisivel) return@LaunchedEffect
-        while (c.pronto) {
-            val tv = c.textura
-            if (tv != null && tv.isAvailable) {
-                val quadro = runCatching { tv.getBitmap(24, 14) }.getOrNull()
-                if (quadro != null) {
-                    val cores = coresDaImagem(quadro)
-                    if (cores.dominante != Color.Unspecified) luz.vivas[atual.id] = cores
-                    quadro.recycle()
+        ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (c.pronto) {
+                val tv = c.textura
+                if (tv != null && tv.isAvailable) {
+                    val quadro = runCatching { tv.getBitmap(24, 14) }.getOrNull()
+                    if (quadro != null) {
+                        val cores = try {
+                            withContext(Dispatchers.Default) { coresDaImagem(quadro) }
+                        } finally {
+                            quadro.recycle()
+                        }
+                        if (cores.dominante != Color.Unspecified) {
+                            luz.vivas.clear()
+                            luz.vivas[atual.id] = cores
+                            luz.mudou()
+                        }
+                    }
                 }
+                if (!c.tocando) break
+                delay(250)
             }
-            if (!c.tocando) break
-            delay(250)
         }
     }
 
@@ -486,6 +512,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
 
     CompositionLocalProvider(
         LocalVidro provides vidroLocal,
+        LocalRolando provides pager.isScrollInProgress,
         LocalLuz provides (if (vm.reflexoPilula) luz else null),
         LocalLuzSoToolbars provides vm.reflexoSoToolbars,
     ) {
@@ -565,10 +592,16 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                     aoTocar = { controles = !controles },
                                 )
                             } else {
-                                val local = remember(f.id, vm.versaoCache) { vm.arquivoLocal(f) }
+                                // As páginas vizinhas usam apenas a prévia. Só a página assentada resolve o original.
+                                val fonte = if (i == ativa) {
+                                    produceState<FonteFoto?>(null, f.id, vm.versaoCache, vm.contaAtual?.email) {
+                                        val local = withContext(Dispatchers.IO) { vm.arquivoLocal(f) }
+                                        value = FonteFoto(local)
+                                    }.value
+                                } else null
                                 PaginaFoto(
                                     f = f,
-                                    arquivoLocal = local,
+                                    fonte = fonte,
                                     token = vm.token,
                                     ehAtual = i == ativa,
                                     compartilhar = i == ativa,
@@ -904,6 +937,31 @@ private suspend fun AwaitPointerEventScope.tratarPinca(
     aoSoltar()
 }
 
+private class FonteFoto(val local: java.io.File?)
+
+@Composable
+private fun PreviaGaleria(f: DriveFile, token: String?, mostrarProgresso: Boolean, aoCarregar: (Drawable) -> Unit) {
+    val ctx = LocalContext.current
+    val soCache = LocalMiniaturasSoCache.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (f.thumbnailLink != null) {
+            val pedido = remember(f, token, soCache) {
+                val chave = "miniatura-thumb-${f.id}-${f.modifiedTime}"
+                ImageRequest.Builder(ctx)
+                    .data(f.thumbnailLink)
+                    .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
+                    .size(480, 480)
+                    .diskCacheKey(chave).memoryCacheKey(chave)
+                    .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
+                    .build()
+            }
+            AsyncImage(pedido, f.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                onSuccess = { aoCarregar(it.result.drawable) })
+        }
+        if (mostrarProgresso) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
+    }
+}
+
 /**
  * Uma foto (ou GIF/imagem animada): zoom com pinça (também para menos de 1x, voltando ao soltar) ou toque duplo
  * no ponto tocado, e toque para a interface. Segurar a foto por um instante a leva para outro app (arrastar e soltar).
@@ -912,7 +970,7 @@ private suspend fun AwaitPointerEventScope.tratarPinca(
 @Composable
 private fun PaginaFoto(
     f: DriveFile,
-    arquivoLocal: java.io.File?,
+    fonte: FonteFoto?,
     token: String?,
     ehAtual: Boolean,
     compartilhar: Boolean,
@@ -931,6 +989,7 @@ private fun PaginaFoto(
     var escala by remember { mutableFloatStateOf(1f) }
     var deslocamento by remember { mutableStateOf(Offset.Zero) }
     var proporcao by remember { mutableStateOf<Float?>(null) }
+    val gerarGif = LocalAnimarGifs.current && LocalQualidade.current.gifs > 0
     val carregada = remember { arrayOfNulls<Drawable>(1) }
     val animacaoZoom = remember { arrayOfNulls<Job>(1) }
 
@@ -946,6 +1005,7 @@ private fun PaginaFoto(
     ) {
         if (it == EnterExitState.Visible) 0.dp else 14.dp
     }
+    if (!ehAtual) LaunchedEffect(f.id) { carregada[0] = null }
     val origem = if (compartilhar) Modifier.midiaBounds("foto-${f.id}", st, av, miniatura = false) else Modifier
     // formato real da mídia: a miniatura já carregada na lista (ou a imagem original, se ainda não houver)
     val razao = ProporcoesMidia.obter(f.id) ?: proporcao
@@ -1027,41 +1087,44 @@ private fun PaginaFoto(
                         .efeitoFechar(progresso, encolher, inclinar)
                         .clip(if (compartilhar) RoundedCornerShape(raio) else RectangleShape),
                 ) {
-                    val ladoFoto = remember(ctx) { NivelAparelho.atual(ctx).ladoFoto }
-                    val original = ImageRequest.Builder(ctx)
-                        .data(arquivoLocal ?: "https://www.googleapis.com/drive/v3/files/${f.id}?alt=media")
-                        .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
-                        .size(ladoFoto, ladoFoto) // qualidade da foto pelo nível do aparelho (NivelAparelho)
-                        .emLoop() // GIFs e imagens animadas repetem enquanto a tela estiver aberta
-                        .crossfade(!Animacoes.sem)
-                        .build()
-                    SubcomposeAsyncImage(
-                        model = original,
-                        contentDescription = f.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = if (razao != null) ContentScale.Crop else ContentScale.Fit,
-                        onSuccess = { s ->
-                            carregada[0] = s.result.drawable
-                            val tam = s.painter.intrinsicSize
-                            if (tam.isSpecified && tam.width > 0f && tam.height > 0f) proporcao = tam.width / tam.height
-                        },
-                        loading = {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                if (f.thumbnailLink != null) {
-                                    val miniatura = ImageRequest.Builder(ctx)
-                                        .data(f.thumbnailLink)
-                                        .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
-                                        .build()
-                                    AsyncImage(
-                                        miniatura, null, Modifier.fillMaxSize(),
-                                        contentScale = if (razao != null) ContentScale.Crop else ContentScale.Fit,
-                                        onSuccess = { carregada[0] = it.result.drawable },
-                                    )
+                    if (fonte == null) {
+                        PreviaGaleria(f, token, ehAtual) { carregada[0] = it }
+                    } else {
+                        // Não troca a resolução de uma foto já aberta em resposta aos próprios quadros de zoom.
+                        val ladoAlvo = LocalQualidade.current.ladoFoto
+                        val ladoFoto = remember(f.id) { ladoAlvo }
+                        val chave = "foto-${f.id}-${f.modifiedTime}"
+                        val semAnimacao = Animacoes.sem
+                        val original = remember(ctx, chave, fonte.local, token, ladoFoto, semAnimacao) {
+                            ImageRequest.Builder(ctx)
+                                .data(fonte.local ?: "https://www.googleapis.com/drive/v3/files/${f.id}?alt=media")
+                                .apply {
+                                    if (fonte.local == null) {
+                                        diskCacheKey(chave)
+                                        if (token != null) addHeader("Authorization", "Bearer $token")
+                                    }
                                 }
-                                CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
-                            }
-                        },
-                    )
+                                .size(ladoFoto, ladoFoto)
+                                .scale(coil.size.Scale.FIT)
+                                .emLoop()
+                                .crossfade(!semAnimacao)
+                                .build()
+                        }
+                        SubcomposeAsyncImage(
+                            model = original, contentDescription = f.name,
+                            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                            onSuccess = { s ->
+                                carregada[0] = s.result.drawable
+                                val tam = s.painter.intrinsicSize
+                                if (tam.isSpecified && tam.width > 0f && tam.height > 0f) proporcao = tam.width / tam.height
+                                if (f.mimeType == "image/gif" && fonte.local == null && gerarGif) {
+                                    GifLeve.agendar(ctx, f.id, f.modifiedTime, chave)
+                                }
+                            },
+                            loading = { PreviaGaleria(f, token, true) { carregada[0] = it } },
+                            error = { PreviaGaleria(f, token, false) { carregada[0] = it } },
+                        )
+                    }
                 }
             }
         }
@@ -1199,15 +1262,7 @@ private fun PaginaVideo(
                 // ao fechar, com o vídeo pronto, só o vídeo diminui (a miniatura entra depois, na troca)
                 val soVideo = TempoGaleria.fechando && ctrl != null && ctrl.pronto
                 if (f.thumbnailLink != null && !soVideo) {
-                    val miniatura = ImageRequest.Builder(ctx)
-                        .data(f.thumbnailLink)
-                        .apply { if (token != null) addHeader("Authorization", "Bearer $token") }
-                        .build()
-                    AsyncImage(
-                        miniatura, null, Modifier.fillMaxSize(),
-                        contentScale = if (razao != null) ContentScale.Crop else ContentScale.Fit,
-                        onSuccess = { miniaturaCarregada[0] = it.result.drawable },
-                    )
+                    PreviaGaleria(f, token, false) { miniaturaCarregada[0] = it }
                 }
                 if (ctrl != null) {
                     key(ctrl) {

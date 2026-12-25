@@ -6,6 +6,19 @@ package com.nekodrive.app.data
  */
 internal val INGLES: Map<String, String> =
     mapOf(
+    "Esta foto ainda não tem miniatura no Drive." to "Drive has no thumbnail for this photo yet.",
+    "Desempenho" to "Performance",
+    "Perfil deste aparelho" to "Profile for this device",
+    "Econômico" to "Power saving",
+    "Equilibrado" to "Balanced",
+    "Alta qualidade" to "High quality",
+    "Personalizado" to "Custom",
+    "Adapta os efeitos e as imagens à fluidez, à temperatura e à economia de bateria." to "Adjusts effects and images based on frame timing, temperature and battery saver.",
+    "Resolução do blur" to "Blur resolution",
+    "Atualização dos reflexos" to "Reflection refresh rate",
+    "GIFs simultâneos" to "Simultaneous GIFs",
+    "Decodificações simultâneas" to "Concurrent image decodes",
+    "Blur a %s%% · Reflexos até %s FPS · Até %s GIFs" to "Blur at %s%% · Reflections up to %s FPS · Up to %s GIFs",
     " (%s com erro)" to " (%s with errors)",
     " contando as subpastas." to " counting the subfolders.",
     " — cancelado" to " — canceled",
@@ -100,7 +113,7 @@ internal val INGLES: Map<String, String> =
     "Data" to "Date",
     "Data de criação" to "Creation date",
     "Definir capa" to "Set cover",
-    "Desligado, mostra só o primeiro quadro e economiza dados e bateria" to "Off, it shows only the first frame and saves data and battery",
+    "Ao parar de rolar, anima GIFs pequenos ou com prévia local. Desligado, usa a prévia estática." to "When scrolling stops, animates small GIFs or local previews. When off, uses a still preview.",
     "Desligado, pastas e arquivos se misturam na ordenação" to "Off, folders and files are mixed in the sort order",
     "Desligado: em todas as peças de vidro com reflexo" to "Off: on every glass piece with a reflection",
     "Desligue se o app ficar pesado em algum aparelho" to "Turn off if the app gets heavy on some device",

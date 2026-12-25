@@ -11,7 +11,8 @@ projeto no Google Cloud.
 - **Vídeos:** player em tela cheia com legendas (embutidas e arquivos `.srt` ou `.vtt` ao lado do vídeo), velocidade, escolha de resolução, Picture-in-Picture, retomar de onde parou e Chromecast.
 - **Cache e offline:** o que você assiste e baixa fica em um cache único, com limite ajustável (padrão 5 GB). Itens salvos abrem sem internet. Se o arquivo for editado no Drive, a cópia antiga do cache é descartada (o app compara o md5 do conteúdo).
 - **Organização:** favoritos (só no app, separados por conta), lixeira do Drive com restaurar e excluir definitivamente, mover, copiar, renomear, criar pasta, enviar arquivos, compartilhar e abrir em outro app ou player.
-- **Miniaturas:** GIFs grandes ganham uma versão leve em cache depois da primeira vez, para gastar menos dados e memória.
+- **Miniaturas** usam as prévias do Drive ao rolar. Depois de 300 ms em repouso, só os GIFs visíveis com prévia local ou original de até 2 MiB podem animar. Ao abrir um GIF maior na galeria, o app tenta criar uma prévia local se houver uma cópia em disco de até 24 MiB.
+- **Desempenho** vem no modo Automático. A escolha fica neste aparelho e pode ser alterada em Configurações → Desempenho.
 
 Requer **Android 12 ou mais novo** (minSdk 31).
 
@@ -115,6 +116,25 @@ Nunca envie o `.jks` ao repositório (já está no `.gitignore`).
 - Blur com a biblioteca Haze 1.5.4 (ligado também no Android 12). Haze 2.x e 1.7 exigem Kotlin e Compose mais novos que os do projeto.
 - O ambiente de desenvolvimento do autor não compila localmente: quem compila é o GitHub Actions (passo "Compilar").
 
+## Perfis de desempenho
+
+O perfil controla a resolução interna do fundo desfocado, a frequência dos reflexos e o trabalho simultâneo. Os ícones e textos são desenhados na resolução da tela.
+
+| Perfil | Escala do blur | Reflexos por segundo | GIFs visíveis | Decodificações simultâneas | Lado da foto |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Econômico | 25% | até 15 | 1 | 1 | 1600 px |
+| Equilibrado | 50% | até 30 | 3 | 2 | 2400 px |
+| Alta qualidade | 100% | até 60 | 6 | 4 | 3200 px |
+| Personalizado | 25 a 100% | 15, 30 ou 60 | 0 a 6 | 1 a 4 | conforme o aparelho |
+
+O modo Automático começa pelo perfil compatível com a RAM e a memória disponível para o processo. O Android informa o tempo e o prazo de cada quadro. Em duas janelas consecutivas de 60 quadros com pelo menos 12 atrasados em cada, o app desce um nível. Para subir um nível, precisa de cinco janelas seguidas com até três atrasos em cada. O modo de economia de bateria ou o estado térmico moderado ou superior ativa o perfil Econômico temporariamente.
+
+Durante a rolagem da grade ou da galeria, o blur usa no máximo 50% da largura e altura. Os reflexos param quando a iluminação se estabiliza. O blur acompanha o desenho da tela. A opção de FPS se aplica aos reflexos.
+
+A galeria só pede a foto original da página ativa. Para vídeos acima do limite configurado, quando o Drive informa as dimensões, o player aguarda até 650 ms pelas versões convertidas antes de iniciar a reprodução. Uma cópia local completa tem prioridade. O limite de resolução depende das versões que o Drive disponibiliza.
+
+Para validar as regras dos perfis e da fila de downloads, use `gradle testDebugUnitTest`. Para gerar um APK com R8 e redução de recursos, use `gradle assembleRelease`.
+
 ## Roteiro de teste
 
 1. Entrar com duas contas (uma delas que não esteja no sistema Android) e trocar entre elas; fechar e abrir o app mais de 1 hora depois e conferir que segue logado.
@@ -123,5 +143,7 @@ Nunca envie o `.jks` ao repositório (já está no `.gitignore`).
 4. Vídeo: tocar, pular, segurar para acelerar, legendas, Picture-in-Picture, retomar de onde parou.
 5. Baixar um vídeo, desligar a internet e abrir de novo; mudar o limite de GB e limpar o cache.
 6. Favoritar, ver na aba Favoritos; mover para a lixeira, restaurar, excluir e esvaziar.
-7. Pasta com GIFs grandes: rolar, fechar e abrir de novo (a segunda vez deve carregar mais leve).
+7. Rolar uma pasta com GIFs de tamanhos diferentes, conferir a pausa e o limite de animações e testar a versão local após abrir um GIF grande.
 8. Chromecast na mesma rede Wi-Fi e um formato que o player não toca (versão convertida).
+9. Trocar entre Automático e Personalizado, reiniciar e conferir se a escolha persiste. Testar o Automático com a economia de bateria ligada e desligada.
+10. Enfileirar uma pasta com muitos arquivos e cancelar um item ativo e um pendente. Conferir os indicadores e a abertura offline dos itens concluídos.

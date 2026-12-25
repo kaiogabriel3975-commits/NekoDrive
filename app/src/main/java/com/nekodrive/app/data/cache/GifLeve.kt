@@ -11,7 +11,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -19,13 +21,10 @@ import kotlin.math.roundToInt
 /**
  * Versão leve dos GIFs animados para as miniaturas.
  *
- * Na primeira vez a miniatura baixa o GIF inteiro. Depois que ele chega, este objeto gera, em segundo plano,
- * um GIF animado pequeno (até 256 px, 10 quadros por segundo, no máximo 5 segundos) e o guarda em
- * cacheDir/gif-leve. Das próximas vezes a miniatura usa só esse arquivo, e o GIF original sai do cache de imagens.
- *
- * GIFs com menos de 1 MB já são leves e ficam como estão. Se algo falhar (ou o resultado não ficar menor),
- * nada muda: a miniatura continua usando o original. Quem decide é só o arquivo existir ou não.
+ * A grade só busca originais pequenos. Para os grandes, a conversão aproveita os bytes que
+ * o usuário já pediu na galeria. Mantém no máximo 50 quadros de 256 px a 10 quadros/s.
  */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 object GifLeve {
     private const val LIMITE_ORIGINAL = 1_000_000L
     private const val LADO = 256
@@ -34,11 +33,12 @@ object GifLeve {
     private const val LIMITE_TOTAL = 64L * 1024 * 1024
     private const val ALVO_TOTAL = 48L * 1024 * 1024
 
-    // Um GIF por vez e com prioridade baixa: não disputa CPU com a rolagem.
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "NekoDrive-GifLeve").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
-    }
-    private val tentados = ConcurrentHashMap.newKeySet<String>()
+    // Até quatro pendentes, além do ativo. Na saturação o próximo acesso pode tentar de novo.
+    private val executor = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(4),
+        java.util.concurrent.ThreadFactory { r ->
+            Thread(r, "NekoDrive-GifLeve").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+        }).apply { allowCoreThreadTimeOut(true) }
+    private val emProcessamento = ConcurrentHashMap.newKeySet<String>()
 
     private fun pasta(context: Context) = File(context.cacheDir, "gif-leve")
 
@@ -57,12 +57,15 @@ object GifLeve {
      */
     fun agendar(context: Context, id: String, modificado: String?, chaveOriginal: String) {
         val nome = base(id, modificado)
-        if (!tentados.add(nome)) return // uma tentativa por arquivo em cada execução do app
+        if (!emProcessamento.add(nome)) return
         val app = context.applicationContext
         try {
-            executor.execute { runCatching { processar(app, nome, chaveOriginal) } }
+            executor.execute {
+                try { runCatching { processar(app, nome, chaveOriginal) } }
+                finally { emProcessamento.remove(nome) }
+            }
         } catch (e: Exception) {
-            tentados.remove(nome)
+            emProcessamento.remove(nome)
         }
     }
 
@@ -75,17 +78,18 @@ object GifLeve {
         val snapshot = disco.openSnapshot(chaveOriginal) ?: return
         val criado = try {
             val origem = snapshot.data.toFile()
-            if (origem.length() < LIMITE_ORIGINAL) false else gerar(origem, leve)
+            if (origem.length() !in LIMITE_ORIGINAL..(24L * 1024 * 1024)) false else gerar(origem, leve)
         } finally {
             snapshot.close()
         }
         if (criado) {
-            // o original só atrapalha agora: libera o espaço (o GIF leve já foi conferido)
-            disco.remove(chaveOriginal)
+            // A cópia da galeria ainda serve para abrir a mídia em tela cheia.
+            if (chaveOriginal.startsWith("miniatura-arq-")) disco.remove(chaveOriginal)
             aparar(dir)
         } else {
             // pequeno, sem animação ou sem ganho: não tenta de novo
             runCatching { marca.createNewFile() }
+            aparar(dir)
         }
     }
 
@@ -235,9 +239,11 @@ object GifLeve {
     private fun aparar(dir: File) {
         val arquivos = dir.listFiles() ?: return
         var total = arquivos.sumOf { it.length() }
-        if (total <= LIMITE_TOTAL) return
+        if (total <= LIMITE_TOTAL && arquivos.size <= 512) return
+        var restantes = arquivos.size
         for (f in arquivos.sortedBy { it.lastModified() }) {
-            if (total <= ALVO_TOTAL) break
+            if (total <= ALVO_TOTAL && restantes <= 384) break
+            restantes--
             total -= f.length()
             f.delete()
         }

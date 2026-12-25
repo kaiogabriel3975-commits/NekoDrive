@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import com.nekodrive.app.data.auth.OAuthConfig
 import com.nekodrive.app.ui.galeria.AmbienteLuz
+import com.nekodrive.app.ui.galeria.AnimarReflexos
 import com.nekodrive.app.ui.galeria.CirculoVidro
 import com.nekodrive.app.ui.galeria.LocalLuz
 import com.nekodrive.app.ui.galeria.LocalLuzPrincipal
@@ -155,6 +156,8 @@ fun NekoDriveApp() {
 
     // Vidro com blur: estilo geral e estilo do cabeçalho (gradiente de blur)
     val corVidro = MaterialTheme.colorScheme.surface
+    val qualidade = qualidadeAtual(vm.preferenciaVisual)
+    SideEffect { container.imagens.ajustar(qualidade.decodificacoes) }
     val vidroEstado = remember { HazeState() }
     val fatorBlur = when (vm.blurIntensidade) { 0 -> 0.5f; 2 -> 1.5f; else -> 1f }
     val vidroEstilo = HazeStyle(
@@ -255,6 +258,7 @@ fun NekoDriveApp() {
     }
 
     CompositionLocalProvider(
+        LocalQualidade provides qualidade,
         LocalVidro provides vidroCtx,
         LocalVidroAtivo provides vm.vidroAtivo,
         LocalVibrar provides vm.vibrar,
@@ -263,7 +267,7 @@ fun NekoDriveApp() {
         LocalMiniaturasSoCache provides (vm.miniaturasSoWifi && !redeWifi),
         LocalReflexoPilula provides vm.reflexoPilula,
         LocalFundoCard provides vm.fundoCard,
-        LocalRenovarCapa provides vm::renovarCapaVideo,
+        LocalRenovarCapa provides vm::renovarCapa,
         LocalMarqueePausado provides (vm.visualizador != null || congelarNomes),
     ) {
         Surface(
@@ -349,10 +353,15 @@ private fun Principal(
             Destino.Config -> ConfiguracoesTela(vm, padding, abrirContas)
         }
     }
+    val ambiente = if (vm.reflexoPilula) luz else null
+    val visiveis = observarMiniaturas(vm, atual, ambiente)
+    if (ambiente != null) AnimarReflexos(ambiente)
     CompositionLocalProvider(
-        LocalLuz provides (if (vm.reflexoPilula) luz else null),
+        LocalRolando provides visiveis.rolando,
+        LocalGifsAtivos provides visiveis.animados,
+        LocalLuz provides ambiente,
         LocalLuzSoToolbars provides vm.reflexoSoToolbars,
-        LocalLuzPrincipal provides luz,
+        LocalLuzPrincipal provides ambiente,
     ) {
         if (paisagem) {
             PrincipalPaisagem(atual, aoSelecionar, aoBuscar, tela)

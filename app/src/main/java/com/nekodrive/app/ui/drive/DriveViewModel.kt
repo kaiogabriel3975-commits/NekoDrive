@@ -8,6 +8,13 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -15,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.nekodrive.app.ui.Animacoes
+import com.nekodrive.app.ui.PreferenciaVisual
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,8 +34,6 @@ import com.nekodrive.app.data.drive.ArquivoDePasta
 import com.nekodrive.app.data.drive.DriveFile
 import com.nekodrive.app.data.drive.DrivePage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,7 +60,7 @@ data class EstadoArquivo(
     val favorito: Boolean = false,
     /** Id da foto ou do vídeo escolhido como capa (só para pastas). */
     val capa: String? = null,
-    /** Miniatura do vídeo usada como capa; null quando a capa é uma foto. */
+    /** Miniatura da capa. Fotos antigas podem ter só o ID até a próxima consulta. */
     val capaLink: String? = null,
 )
 
@@ -102,6 +108,12 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     var visualizador by mutableStateOf<FotosAbertas?>(null); private set
 
     // ---------- ajustes ----------
+    var preferenciaVisual by mutableStateOf(c.prefs.preferenciaVisual); private set
+    fun definirDesempenho(v: PreferenciaVisual) {
+        preferenciaVisual = v
+        c.prefs.preferenciaVisual = v
+    }
+
     var vidroAtivo by mutableStateOf(c.prefs.vidro); private set
     var tamanhoMiniatura by mutableIntStateOf(c.prefs.miniatura); private set
     var repetirVideo by mutableStateOf(c.prefs.repetirVideo); private set
@@ -162,7 +174,12 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     var pedirFocoBusca = false; private set
     fun consumirFocoBusca() { pedirFocoBusca = false }
 
-    // capas de pasta (guardadas só no aparelho)
+    // Fotos antigas continuam salvas apenas por ID. Links temporários não precisam ser sincronizados.
+    private val linksCapas = mutableStateMapOf<String, String>()
+    private val consultasCapas = mutableSetOf<String>()
+    private val limiteCapas = Semaphore(2)
+
+    // Capas e seletor de imagens por conta
     private val capas = mutableStateMapOf<String, String>()
     var pastaDaCapa by mutableStateOf<DriveFile?>(null); private set
     var imagensCapa by mutableStateOf<List<DriveFile>>(emptyList()); private set
@@ -181,8 +198,6 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     /** Muda quando o cache ou o progresso mudam, para as listas se atualizarem. */
     var versaoCache by mutableIntStateOf(0); private set
     var limiteGb by mutableIntStateOf(c.prefs.limiteGb); private set
-    val progressos = mutableStateMapOf<String, Float>()
-    private val tarefas = HashMap<String, Job>()
     val midia get() = c.midia
 
     /** Mensagem curta para o usuário (por exemplo, arquivo salvo em Downloads). */
@@ -193,6 +208,9 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     var favoritosItens by mutableStateOf<List<DriveFile>>(emptyList()); private set
     var favoritosIds by mutableStateOf(setOf<String>()); private set
     var indisponiveis by mutableStateOf(setOf<String>()); private set
+    val favoritosVisiveis by derivedStateOf {
+        if (indisponiveis.isEmpty()) favoritosItens else favoritosItens.filterNot { it.id in indisponiveis }
+    }
     var carregandoFavoritos by mutableStateOf(false); private set
 
     var lixeira by mutableStateOf<List<DriveFile>>(emptyList()); private set
@@ -231,13 +249,17 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         geracaoCarga++
     }
     /** Listagens já carregadas por pasta, para voltar instantaneamente. */
-    private val cache = HashMap<String, Pair<List<DriveFile>, String?>>()
+    // Limites de metadados independentes do cache de mídia em disco.
+    private val cache = LinkedHashMap<String, Pair<List<DriveFile>, String?>>(16, 0.75f, true)
 
     init {
         TempoGaleria.esperaMs = c.prefs.esperaFecharMs
         Animacoes.modo = c.prefs.animacoes
         contaAtual = contas.firstOrNull { it.email == c.accounts.currentEmail } ?: contas.firstOrNull()
-        c.midia.definirConta(contaAtual?.email)
+        viewModelScope.launch {
+            val midia = withContext(Dispatchers.IO) { c.midia }
+            midia.definirConta(contaAtual?.email)
+        }
         restaurarPilha()
         recarregarFavoritosLocais()
         recarregar()
@@ -367,7 +389,19 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     private fun chave(id: String) = "${contaAtual?.email}|$id"
 
     private fun salvarCache() {
-        if (!buscando) cache[chave(pilha.last().id)] = itens to proxima
+        if (buscando) return
+        val id = chave(pilha.last().id)
+        if (itens.size > 5000) {
+            cache.remove(id)
+            return
+        }
+        cache[id] = itens to proxima
+        var total = cache.values.sumOf { it.first.size }
+        val antigas = cache.entries.iterator()
+        while (cache.size > 24 || total > 5000) {
+            total -= antigas.next().value.first.size
+            antigas.remove()
+        }
     }
 
     fun recarregar() = carregarPastaAtual(usarCache = false)
@@ -563,41 +597,51 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
 
     fun limparSelecao() { selecionados = emptySet() }
 
+    /** Quatro corrotinas consomem os IDs conforme terminam. Os resultados mantêm a ordem original. */
+    private suspend fun <T, R> List<T>.consultarEmLote(acao: suspend (T) -> R): List<Result<R>> {
+        val proximo = java.util.concurrent.atomic.AtomicInteger()
+        val resultados = MutableList<Result<R>?>(size) { null }
+        coroutineScope {
+            repeat(minOf(4, size)) {
+                launch {
+                    while (isActive) {
+                        val i = proximo.getAndIncrement()
+                        if (i >= size) break
+                        resultados[i] = try {
+                            Result.success(acao(this@consultarEmLote[i]))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure(e)
+                        }
+                    }
+                }
+            }
+        }
+        return resultados.requireNoNulls()
+    }
+
     fun moverParaLixeira() {
         val conta = contaAtual ?: return
         val ids = selecionados.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            val falhas = mutableSetOf<String>()
-            // até 4 chamadas ao mesmo tempo (uma por vez era lento com muitos itens; mais que isso arrisca o limite
-            // da API). As listas e `falhas` só são mexidas aqui, na thread principal, então não há corrida.
-            val limite = Semaphore(4)
-            coroutineScope {
-                ids.map { id ->
-                    async {
-                        limite.withPermit {
-                            try {
-                                c.drive.trash(conta.email, id)
-                                tirarDasListas(id)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                falhas += id
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
+            val resultados = ids.consultarEmLote { c.drive.trash(conta.email, it) }
+            if (contaAtual?.email != conta.email) return@launch
+            val falhas = ids.filterIndexed { i, _ -> resultados[i].isFailure }.toSet()
+            tirarDasListas(ids.toSet() - falhas)
             selecionados = falhas
             if (falhas.isNotEmpty()) erro = tr("Não foi possível mover %s item(ns) para a lixeira.", falhas.size)
         }
     }
 
-    private fun tirarDasListas(id: String) {
-        itens = itens.filterNot { it.id == id }
-        favoritosItens = favoritosItens.filterNot { it.id == id }
-        favoritosIds = favoritosIds - id
-        contaAtual?.let { c.favoritos.salvar(it.email, favoritosItens) }
+    private fun tirarDasListas(ids: Set<String>) {
+        itens = itens.filterNot { it.id in ids }
+        if (favoritosIds.any { it in ids }) {
+            favoritosItens = favoritosItens.filterNot { it.id in ids }
+            favoritosIds = favoritosIds - ids
+            contaAtual?.let { c.favoritos.salvar(it.email, favoritosItens) }
+        }
     }
 
     /** Move para a lixeira o arquivo aberto na galeria e segue para o próximo (fecha se era o último). */
@@ -606,7 +650,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         viewModelScope.launch {
             try {
                 c.drive.trash(conta.email, f.id)
-                tirarDasListas(f.id)
+                tirarDasListas(setOf(f.id))
                 val v = visualizador
                 if (v != null) {
                     val restantes = v.fotos.filterNot { it.id == f.id }
@@ -754,34 +798,41 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
 
     fun arquivoLocal(f: DriveFile): java.io.File? = contaAtual?.let { c.midia.arquivoLocal(it.email, f) }
 
+    @Composable
     fun estadoDe(f: DriveFile): EstadoArquivo {
         val versao = versaoCache // lê o contador para a lista se atualizar quando ele mudar
         val conta = contaAtual
-        if (conta == null || versao < 0) return EstadoArquivo(false, false, null)
+        if (conta == null) return EstadoArquivo(false, false, null)
+        val info = key(conta.email, f.id) {
+            produceState(false to false, versao, f.md5, f.size) {
+                if (!f.isFolder) value = withContext(Dispatchers.IO) {
+                    c.midia.completo(conta.email, f) to
+                        (f.isVideo && c.playback.obter(conta.email, f.id)?.assistido == true)
+                }
+            }.value
+        }
         return EstadoArquivo(
-            noCache = !f.isFolder && c.midia.completo(conta.email, f),
-            assistido = f.isVideo && c.playback.obter(conta.email, f.id)?.assistido == true,
-            progresso = progressos[f.id],
+            noCache = info.first,
+            assistido = info.second,
+            progresso = remember(conta.email, f.id) {
+                derivedStateOf { c.progressos["${conta.email}|${f.id}"]?.floatValue }
+            }.value,
             favorito = f.id in favoritosIds,
             capa = if (f.isFolder) capas[f.id]?.let { idDaCapa(it) } else null,
-            capaLink = if (f.isFolder) capas[f.id]?.let { linkDaCapa(it) } else null,
+            capaLink = if (f.isFolder) capas[f.id]?.let { linksCapas[idDaCapa(it)] ?: linkDaCapa(it) } else null,
         )
     }
 
     /** Cancela o download deste arquivo, em andamento ou ainda na fila. O que já foi baixado de mídia fica no cache. */
     fun cancelarDownload(f: DriveFile) {
-        val tarefa = tarefas[f.id] ?: return
-        if (!tarefa.isActive) return
-        tarefa.cancel()
+        val id = chaveCache(f)
+        if (!c.downloads.contem(id)) return
+        c.downloads.cancelar(id)
         aviso = tr("Download de “%s” cancelado", f.name)
     }
 
-    /**
-     * Os downloads avisam o progresso a cada bloco lido (dezenas de vezes por segundo), e cada gravação
-     * em [progressos] reavalia todos os itens da tela. Aqui só passa o que mudou pelo menos 1% e com
-     * 250 ms de intervalo; o primeiro valor e o 100% sempre passam, então a barra não fica "em degraus".
-     */
-    private fun progressoLimitado(id: String): (Float) -> Unit {
+    /** Só altera o estado do arquivo que avançou. O primeiro e o último valor sempre passam. */
+    private fun progressoLimitado(progresso: MutableFloatState): (Float) -> Unit {
         var ultimo = -1f
         var instante = 0L
         return { p ->
@@ -789,40 +840,44 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
             if (ultimo < 0f || (p >= 1f && ultimo < 1f) || (p - ultimo >= 0.01f && agora - instante >= 250L)) {
                 ultimo = p
                 instante = agora
-                progressos[id] = p
+                progresso.floatValue = p
             }
         }
     }
 
     fun baixar(f: DriveFile, subpasta: String? = null) {
         val conta = contaAtual ?: return
-        if (f.isFolder || tarefas[f.id]?.isActive == true) return
+        val id = "${conta.email}|${f.id}"
+        if (f.isFolder || c.downloads.contem(id)) return
+        val progresso = mutableFloatStateOf(0f)
+        c.progressos[id] = progresso
         val midia = f.isImage || f.isVideo
-        if (midia && c.midia.completo(conta.email, f)) return
-        progressos[f.id] = 0f
-        tarefas[f.id] = c.escopo.launch {
+        var alterouCache = false
+        c.downloads.adicionar(id, finalizar = {
+            c.progressos.remove(id)
+            if (alterouCache) versaoCache++
+        }) {
             try {
-                c.semaforo.withPermit {
-                    if (midia) {
-                        c.midia.baixar(conta.email, f, progressoLimitado(f.id))
-                    } else {
-                        salvarEmDownloads(conta.email, f, subpasta)
+                val informar = progressoLimitado(progresso)
+                if (midia) {
+                    if (!withContext(Dispatchers.IO) { c.midia.completo(conta.email, f) }) {
+                        c.midia.baixar(conta.email, f, informar)
+                        alterouCache = true
                     }
+                } else {
+                    salvarEmDownloads(conta.email, f, subpasta, informar)
+                    if (subpasta == null) aviso = tr("“%s” salvo em Downloads", f.name)
                 }
-                if (!midia && subpasta == null) aviso = tr("“%s” salvo em Downloads", f.name)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 erro = tr("Falha ao baixar %s: %s", f.name, e.message)
-            } finally {
-                progressos.remove(f.id)
-                versaoCache++
             }
         }
     }
 
     /** Arquivos que não são fotos nem vídeos são salvos na pasta Downloads do Android (não no cache do app). */
-    private suspend fun salvarEmDownloads(email: String, f: DriveFile, subpasta: String? = null) = withContext(Dispatchers.IO) {
+    private suspend fun salvarEmDownloads(email: String, f: DriveFile, subpasta: String?, aoProgresso: (Float) -> Unit) = withContext(Dispatchers.IO) {
         val resolver = c.resolver
         val valores = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, f.name)
@@ -834,7 +889,6 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
             ?: throw IOException(tr("Não foi possível criar o arquivo em Downloads"))
         try {
             val saida = resolver.openOutputStream(uri) ?: throw IOException(tr("Não foi possível gravar em Downloads"))
-            val aoProgresso = progressoLimitado(f.id)
             saida.use { c.drive.baixarParaStream(email, f.id, it, aoProgresso) }
             val concluido = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
             resolver.update(uri, concluido, null, null)
@@ -881,7 +935,9 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     fun confirmarDownloadDePastas() {
         val plano = planoDownload ?: return
         planoDownload = null
-        plano.arquivos.forEach { baixar(it.arquivo, it.caminho) }
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+            plano.arquivos.forEach { baixar(it.arquivo, it.caminho) }
+        }
         aviso = tr("Baixando %s arquivo(s)…", plano.arquivos.size)
     }
 
@@ -1085,24 +1141,22 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     private fun idDaCapa(valor: String) = if (valor.startsWith("v:")) valor.substring(2).substringBefore('|') else valor
     private fun linkDaCapa(valor: String) = if (valor.startsWith("v:")) valor.substringAfter('|', "").ifEmpty { null } else null
 
-    private val capasRenovadas = mutableSetOf<String>()
-
-    /** O link da miniatura de um vídeo expira: se a capa não carregar, busca um novo (uma vez por pasta e sessão). */
-    fun renovarCapaVideo(idPasta: String) {
+    fun renovarCapa(idPasta: String) {
         val conta = contaAtual ?: return
         val valor = capas[idPasta] ?: return
-        if (!valor.startsWith("v:") || !capasRenovadas.add(idPasta)) return
-        val idVideo = idDaCapa(valor)
+        val id = idDaCapa(valor)
+        val chave = "${conta.email}|$idPasta|$id|$valor"
+        if (!consultasCapas.add(chave)) return
         viewModelScope.launch {
             try {
-                val novo = c.drive.arquivo(conta.email, idVideo)?.thumbnailLink ?: return@launch
-                capas[idPasta] = "v:$idVideo|$novo"
-                c.capas.salvar(conta.email, capas.toMap())
-                versaoCache++
+                val link = limiteCapas.withPermit { c.drive.arquivo(conta.email, id)?.thumbnailLink }
+                if (link != null && contaAtual?.email == conta.email && capas[idPasta] == valor) {
+                    linksCapas[id] = link
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // sem rede ou vídeo removido: a pasta fica com o card normal
+                consultasCapas.remove(chave)
             }
         }
     }
@@ -1158,6 +1212,11 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
             if (link == null) { aviso = tr("Este vídeo ainda não tem miniatura no Drive."); return }
             capas[pasta.id] = "v:${foto.id}|$link"
         } else {
+            if (foto.thumbnailLink == null) {
+                aviso = tr("Esta foto ainda não tem miniatura no Drive.")
+                return
+            }
+            linksCapas[foto.id] = foto.thumbnailLink
             capas[pasta.id] = foto.id
         }
         c.capas.salvar(conta.email, capas.toMap())
@@ -1210,6 +1269,8 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         favoritosItens = lista
         favoritosIds = lista.map { it.id }.toSet()
         indisponiveis = emptySet()
+        linksCapas.clear()
+        consultasCapas.clear()
         capas.clear()
         contaAtual?.let { capas.putAll(c.capas.todas(it.email)) }
     }
@@ -1258,22 +1319,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         carregandoFavoritos = true
         viewModelScope.launch {
             try {
-                val sem = Semaphore(4)
-                val resultados: List<Result<DriveFile?>> = coroutineScope {
-                    atuais.map { f ->
-                        async {
-                            sem.withPermit {
-                                try {
-                                    Result.success(c.drive.arquivo(conta.email, f.id))
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Result.failure(e)
-                                }
-                            }
-                        }
-                    }.awaitAll()
-                }
+                val resultados = atuais.consultarEmLote { c.drive.arquivo(conta.email, it.id) }
                 val sumidos = mutableSetOf<String>()
                 val lista = atuais.mapIndexed { i, antigo ->
                     val r = resultados[i]
@@ -1352,27 +1398,14 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     /** Aplica [acao] a cada item selecionado da lixeira; o que falhar continua selecionado. */
     private fun acaoNaLixeira(titulo: String, acao: suspend (String, String) -> Unit, aoConcluir: () -> Unit = {}) {
         val conta = contaAtual ?: return
-        val ids = selecionados.filter { id -> lixeira.any { it.id == id } }
+        val ids = lixeira.mapNotNull { it.id.takeIf { id -> id in selecionados } }
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            val falhas = mutableSetOf<String>()
-            val limite = Semaphore(4)
-            coroutineScope {
-                ids.map { id ->
-                    async {
-                        limite.withPermit {
-                            try {
-                                acao(conta.email, id)
-                                lixeira = lixeira.filterNot { it.id == id }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                falhas += id
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
+            val resultados = ids.consultarEmLote { acao(conta.email, it) }
+            if (contaAtual?.email != conta.email) return@launch
+            val falhas = ids.filterIndexed { i, _ -> resultados[i].isFailure }.toSet()
+            val concluidos = ids.toSet() - falhas
+            lixeira = lixeira.filterNot { it.id in concluidos }
             selecionados = falhas
             if (falhas.isNotEmpty()) erroLixeira = tr("Não foi possível %s %s item(ns).", titulo, falhas.size)
             aoConcluir()
@@ -1445,6 +1478,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     }
 
     fun remover(conta: GoogleAccount) {
+        c.downloads.cancelarConta(conta.email)
         c.auth.forget(conta.email)
         contas = contas.filterNot { it.email == conta.email }
         c.accounts.save(contas)
@@ -1452,6 +1486,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         // Os dados locais da conta saem junto: favoritos, capas, posição dos vídeos e arquivos em cache.
         // Nada é apagado do Drive.
         val email = conta.email
+        cache.keys.removeAll { it.startsWith("$email|") }
         c.favoritos.apagar(email)
         c.capas.apagar(email)
         c.playback.apagar(email)

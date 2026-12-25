@@ -31,6 +31,8 @@ data class DriveFile(
     val publico: Boolean = false,
     /** md5 do conteúdo (só arquivos binários): muda quando o arquivo é editado, e não ao renomear. */
     val md5: String? = null,
+    val larguraVideo: Int = 0,
+    val alturaVideo: Int = 0,
 ) {
     val isFolder get() = mimeType == "application/vnd.google-apps.folder"
     val isImage get() = mimeType.startsWith("image/")
@@ -86,7 +88,7 @@ class DriveRepository(private val auth: AuthManager) {
         comToken(email) { token ->
             val url = (api + "files").toHttpUrl().newBuilder()
                 .addQueryParameter("q", consulta)
-                .addQueryParameter("fields", "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,permissionIds,md5Checksum,explicitlyTrashed)")
+                .addQueryParameter("fields", "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,permissionIds,md5Checksum,videoMediaMetadata(width,height),explicitlyTrashed)")
                 .addQueryParameter("orderBy", ordem)
                 .addQueryParameter("pageSize", "100")
                 .apply { if (pageToken != null) addQueryParameter("pageToken", pageToken) }
@@ -114,6 +116,8 @@ class DriveRepository(private val auth: AuthManager) {
             thumbnailLink = optString("thumbnailLink").ifEmpty { null },
             publico = publico,
             md5 = optString("md5Checksum").ifEmpty { null },
+            larguraVideo = optJSONObject("videoMediaMetadata")?.optInt("width") ?: 0,
+            alturaVideo = optJSONObject("videoMediaMetadata")?.optInt("height") ?: 0,
         )
     }
 
@@ -327,7 +331,7 @@ class DriveRepository(private val auth: AuthManager) {
     /** Metadados atuais de um arquivo; null se não existir mais ou se estiver na lixeira. */
     suspend fun arquivo(email: String, id: String): DriveFile? = comToken(email) { token ->
         val url = (api + "files/" + id).toHttpUrl().newBuilder()
-            .addQueryParameter("fields", "id,name,mimeType,size,modifiedTime,thumbnailLink,trashed,permissionIds,md5Checksum")
+            .addQueryParameter("fields", "id,name,mimeType,size,modifiedTime,thumbnailLink,trashed,permissionIds,md5Checksum,videoMediaMetadata(width,height)")
             .build()
         try {
             val o = JSONObject(get(token, url))

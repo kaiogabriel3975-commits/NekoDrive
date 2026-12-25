@@ -45,6 +45,7 @@ import coil.request.ImageRequest
 fun SeletorCapa(vm: DriveViewModel) {
     val pasta = vm.pastaDaCapa ?: return
     val ctx = LocalContext.current
+    val soCache = com.nekodrive.app.ui.LocalMiniaturasSoCache.current
     ModalBottomSheet(onDismissRequest = { vm.fecharSeletorCapa() }) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text(tr("Capa de “%s”", pasta.name), style = MaterialTheme.typography.titleMedium)
@@ -69,12 +70,18 @@ fun SeletorCapa(vm: DriveViewModel) {
                 ) {
                     items(lista, key = { it.id }) { foto ->
                         val pedido = ImageRequest.Builder(ctx)
-                            .data(foto.thumbnailLink ?: "https://www.googleapis.com/drive/v3/files/${foto.id}?alt=media")
+                            .data(foto.thumbnailLink)
+                            .diskCacheKey("miniatura-thumb-${foto.id}-${foto.modifiedTime}")
+                            .apply { if (soCache) networkCachePolicy(coil.request.CachePolicy.DISABLED) }
                             .apply { vm.token?.let { addHeader("Authorization", "Bearer $it") } }
                             .size(300, 300)
                             .build()
                         Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable { vm.escolherCapa(foto) }) {
-                            AsyncImage(pedido, foto.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            if (foto.thumbnailLink != null) {
+                                AsyncImage(pedido, foto.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            } else {
+                                Text(foto.name, Modifier.align(Alignment.Center).padding(8.dp), maxLines = 2)
+                            }
                             if (foto.isVideo) {
                                 Icon(
                                     Icons.Rounded.PlayArrow, tr("Vídeo"), tint = Color.White,

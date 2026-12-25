@@ -1,4 +1,8 @@
+@file:OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
+
 package com.nekodrive.app.ui
+
+import dev.chrisbanes.haze.HazeInputScale
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -55,12 +59,25 @@ fun Modifier.saturar(): Modifier = this.drawWithContent {
     }
 }
 
+/** Reduz só a textura do fundo, preservando os textos e ícones em resolução nativa. */
+@Composable
+internal fun escalaVidro(): HazeInputScale {
+    val escala = LocalQualidade.current.escala
+    val percentual = if (LocalRolando.current) minOf(escala, 50) else escala
+    return HazeInputScale.Fixed(percentual / 100f)
+}
+
+@Composable
+private fun Modifier.saturacaoVidro(): Modifier = if (LocalQualidade.current.escala <= 25) this else saturar()
+
 /** Desfoca o que está por baixo deste componente (barras, círculos, pílulas), com +35% de saturação. */
 @Composable
 fun Modifier.vidro(): Modifier {
     val v = LocalVidro.current ?: return this
     if (!LocalVidroAtivo.current) return this.background(v.fundoSolido.copy(alpha = 0.85f))
-    return this.saturar().hazeEffect(state = v.estado, style = v.estilo) {
+    val escala = escalaVidro()
+    return this.saturacaoVidro().hazeEffect(state = v.estado, style = v.estilo) {
+        inputScale = escala
         blurEnabled = true // o Haze deixa o blur desligado no Android 12 por padrão
     }
 }
@@ -75,7 +92,9 @@ fun Modifier.vidroGradiente(): Modifier {
         val base = if (claro) Color.White else Color.Black
         return this.background(Brush.verticalGradient(listOf(base.copy(alpha = 0.75f), Color.Transparent)))
     }
-    return this.saturar().hazeEffect(state = v.estado, style = v.estiloCabecalho) {
+    val escala = escalaVidro()
+    return this.saturacaoVidro().hazeEffect(state = v.estado, style = v.estiloCabecalho) {
+        inputScale = escala
         blurEnabled = true
         progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
     }
@@ -85,6 +104,7 @@ fun Modifier.vidroGradiente(): Modifier {
 @Composable
 fun Modifier.fonteVidro(): Modifier {
     val v = LocalVidro.current ?: return this
+    if (!LocalVidroAtivo.current) return this
     return this.hazeSource(state = v.estado)
 }
 

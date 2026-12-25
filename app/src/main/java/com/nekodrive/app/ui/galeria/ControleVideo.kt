@@ -36,6 +36,14 @@ import com.nekodrive.app.ui.player.CastControle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.nekodrive.app.data.cache.FormatoConvertido
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -58,6 +66,12 @@ class Qualidade(
     val fonte: Int = altura,
 )
 
+/** No automático, uma redução local de pixels não conta como economia de rede. */
+internal fun escolherFonteReal(opcoes: List<Qualidade>, alvo: Int): Qualidade? {
+    val reais = opcoes.filter { it.original || (it.url != null && it.alturaEfeito == 0) }
+    return reais.filter { it.fonte <= alvo }.maxByOrNull { it.fonte } ?: reais.minByOrNull { it.fonte }
+}
+
 /** Resoluções oferecidas, da maior para a menor (lado menor da imagem). */
 private val ESCADA = listOf(2160, 1440, 1080, 720, 540, 480, 360, 240, 144)
 
@@ -77,8 +91,11 @@ class ControleVideo(
     private val vm: DriveViewModel,
     val arquivo: DriveFile,
     private val legendasLaterais: List<DriveFile>,
-    private val escopo: CoroutineScope,
+    pai: CoroutineScope,
 ) : RememberObserver {
+    private val escopo = CoroutineScope(pai.coroutineContext + SupervisorJob(pai.coroutineContext[Job]))
+    private var localCompleto = false
+    private var falhouConvertida = false
     val player: ExoPlayer = ExoPlayer.Builder(ctx)
         .setMediaSourceFactory(DefaultMediaSourceFactory(vm.midia.fabrica()))
         // foco de áudio (para o som ceder a ligações e outros apps) e pausa ao desconectar o fone
@@ -124,7 +141,7 @@ class ControleVideo(
 
     private var jaTransmitiu = false
     private var ultimoSalvo = 0L
-    private val email: String get() = vm.contaAtual?.email ?: ""
+    private val email = vm.contaAtual?.email.orEmpty()
 
     private val ouvinte = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { tocando = isPlaying }
@@ -138,7 +155,10 @@ class ControleVideo(
                     qualidadesCarregadas = true
                     alturaOriginal = player.videoSize.height
                     larguraOriginal = player.videoSize.width
-                    if (alturaOriginal > 0) escopo.launch { carregarQualidades() }
+                    if (alturaOriginal > 0) escopo.launch {
+                        montarQualidades(if (localCompleto) emptyList() else obterFormatos())
+                        aplicarPolitica()
+                    }
                 }
             }
             if (state == Player.STATE_ENDED) salvarAgora()
@@ -179,7 +199,11 @@ class ControleVideo(
                 PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
                 PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             )
-            if (formatoNaoSuportado && !convertida) {
+            if (qualidadeAutomatica && qualidadeAtual?.url != null && !falhouConvertida) {
+                // Um link convertido pode expirar. Volta uma vez ao original, na mesma posição.
+                falhouConvertida = true
+                trocarPara(qualidades.first())
+            } else if (formatoNaoSuportado && !convertida) {
                 tentarConvertida()
             } else {
                 erro = error.errorCodeName + (error.cause?.message?.let { ": $it" } ?: "")
@@ -217,7 +241,7 @@ class ControleVideo(
 
     private fun montarItem(uri: String, chaveCache: String): MediaItem {
         val legendas = legendasLaterais.map { l ->
-            val dona = vm.contaAtual?.email
+            val dona = email.takeIf { it.isNotEmpty() }
             val enderecoLegenda = Uri.parse(API + l.id + "?alt=media").buildUpon()
                 .apply { if (dona != null) appendQueryParameter(PARAM_CONTA, dona) }
                 .build()
@@ -234,17 +258,38 @@ class ControleVideo(
             .build()
     }
 
-    /** Prepara o vídeo original (com as legendas laterais) e retoma de onde parou. */
+    /** Se o Drive já informou as dimensões, tenta escolher a fonte antes do primeiro buffer. */
     fun iniciar() {
-        vm.validarCache(arquivo)
-        val item = montarItem(API + arquivo.id + "?alt=media", vm.chaveCache(arquivo))
-        val antes = vm.progresso(arquivo)
-        player.setMediaItem(item)
-        if (vm.retomarVideo && antes != null && antes.posicaoMs > 5_000 && antes.posicaoMs < antes.duracaoMs * 0.9) {
-            player.seekTo(antes.posicaoMs)
-        }
-        player.prepare()
+        // Um pause() durante a consulta (saída da tela, bloqueio) precisa continuar valendo.
         player.playWhenReady = true
+        escopo.launch {
+            val antes = withContext(Dispatchers.IO) {
+                vm.validarCache(arquivo)
+                localCompleto = vm.midia.completo(email, arquivo)
+                vm.progresso(arquivo)
+            }
+            alturaOriginal = arquivo.alturaVideo
+            larguraOriginal = arquivo.larguraVideo
+            val lado = ladoMenor(larguraOriginal, alturaOriginal)
+            val consulta = if (!localCompleto && lado > alvo()) async { obterFormatos() } else null
+            if (consulta != null) {
+                qualidadesCarregadas = true
+                // A consulta é irmã do timeout. Se atrasar, a reprodução não espera e a resposta ainda é aproveitada.
+                val formatos = withTimeoutOrNull(650L) { consulta.await() }
+                if (formatos != null) montarQualidades(formatos)
+            }
+            val escolha = automatica()
+            qualidadeAtual = escolha
+            player.setMediaItem(itemPara(escolha))
+            if (vm.retomarVideo && antes != null && antes.posicaoMs > 5_000 && antes.posicaoMs < antes.duracaoMs * 0.9) {
+                player.seekTo(antes.posicaoMs)
+            }
+            player.prepare()
+            if (consulta != null && escolha == null) {
+                montarQualidades(consulta.await())
+                aplicarPolitica()
+            }
+        }
     }
 
     /** Chamado a cada ~300 ms: atualiza a posição e grava o progresso a cada 5 s. */
@@ -369,21 +414,23 @@ class ControleVideo(
      * Cada degrau usa a menor fonte que ainda é igual ou maior que ele (a original ou uma versão convertida pelo
      * Drive) e, se a fonte for maior, o player reduz a imagem para o degrau pedido.
      */
-    private suspend fun carregarQualidades() {
+    private suspend fun obterFormatos(): List<FormatoConvertido> = try {
+        vm.midia.formatosConvertidos(email, arquivo.id)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun montarQualidades(convertidas: List<FormatoConvertido>) {
         val lado = ladoMenor(larguraOriginal, alturaOriginal)
         val original = Qualidade(tr("%s (original)", rotuloAltura(lado)), lado, null, true)
-        val convertidas = try {
-            vm.midia.formatosConvertidos(email, arquivo.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emptyList()
-        }
         // fontes de onde o vídeo pode vir: (lado menor, endereço); endereço nulo = arquivo original
         val fontes = listOf<Pair<Int, String?>>(lado to null) +
             convertidas.map { ladoMenor(it.largura, it.altura) to (it.url as String?) }
                 .filter { it.first < lado * 0.97f }
-        val degraus = ESCADA.filter { it < lado * 0.97f }.mapNotNull { n ->
+        val alturas = (ESCADA + fontes.drop(1).map { it.first }).distinct().sortedDescending()
+        val degraus = alturas.filter { it < lado * 0.97f }.mapNotNull { n ->
             val fonte = fontes.filter { it.first >= n * 0.97f }.minByOrNull { it.first } ?: return@mapNotNull null
             val exata = abs(fonte.first - n) <= n * 0.03f
             val altPx = (alturaOriginal * n.toFloat() / lado).roundToInt().let { it - it % 2 }
@@ -391,29 +438,36 @@ class ControleVideo(
         }
         qualidades = listOf(original) + degraus
         qualidadeAtual = original
-        aplicarPolitica()
     }
 
-    /** Padrão: até a resolução dos ajustes no Wi-Fi (1080p) e nos dados móveis (540p), ou a mais próxima abaixo. Só vale sem escolha manual. */
+    private fun alvo() = if (redeWifi) vm.resWifi else vm.resMovel
+
+    private fun automatica(): Qualidade? {
+        if (localCompleto || falhouConvertida) return qualidades.firstOrNull()
+        return escolherFonteReal(qualidades, alvo())
+    }
+
     private fun aplicarPolitica() {
-        if (!qualidadeAutomatica || qualidades.isEmpty()) return
-        val alvo = if (redeWifi) vm.resWifi else vm.resMovel
-        val escolha = qualidades.filter { it.altura <= alvo }.maxByOrNull { it.altura }
-            ?: qualidades.minByOrNull { it.altura } ?: return
+        if (!qualidadeAutomatica || convertida) return
+        val escolha = automatica() ?: return
         if (escolha !== qualidadeAtual) trocarPara(escolha)
+    }
+
+    private fun itemPara(q: Qualidade?): MediaItem {
+        val chave = vm.midia.chave(email, arquivo.id)
+        return if (q?.url == null) montarItem(API + arquivo.id + "?alt=media", chave)
+        else montarItem(q.url, chave + "|conv|" + q.fonte)
     }
 
     private fun trocarPara(q: Qualidade) {
         val pos = player.currentPosition
         val tocava = player.playWhenReady
-        val item = if (q.original) {
-            montarItem(API + arquivo.id + "?alt=media", vm.chaveCache(arquivo))
-        } else {
-            montarItem(q.url ?: return, vm.chaveCache(arquivo) + "|conv|" + q.fonte)
-        }
+        val item = itemPara(q)
+        val mesmaFonte = qualidadeAtual?.url == q.url
         // fonte maior que a resolução pedida: o player reduz a imagem para a altura do degrau
         player.setVideoEffects(if (q.alturaEfeito > 0) listOf(Presentation.createForHeight(q.alturaEfeito)) else emptyList())
         qualidadeAtual = q
+        if (mesmaFonte && player.playerError == null) return
         player.setMediaItem(item, pos)
         player.prepare()
         player.playWhenReady = tocava
@@ -483,6 +537,7 @@ class ControleVideo(
     fun liberar() {
         if (liberado) return
         liberado = true
+        escopo.cancel()
         salvarAgora()
         try { gerenteRede?.unregisterNetworkCallback(ouvinteRede) } catch (e: Exception) { }
         player.removeListener(ouvinte)

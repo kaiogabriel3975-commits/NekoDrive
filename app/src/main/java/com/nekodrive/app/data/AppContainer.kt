@@ -8,7 +8,8 @@ import com.nekodrive.app.data.cache.MidiaCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.sync.Semaphore
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.mutableStateMapOf
 import com.nekodrive.app.data.auth.AuthManager
 import com.nekodrive.app.data.drive.DriveRepository
 
@@ -31,7 +32,9 @@ class AppContainer(context: Context) {
 
     /** Downloads continuam enquanto o processo do app estiver vivo. */
     val escopo = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    val semaforo = Semaphore(2)
+    internal val downloads = FilaDownloads(CoroutineScope(escopo.coroutineContext + Dispatchers.Main))
+    internal val progressos = mutableStateMapOf<String, MutableFloatState>()
+    val imagens = LimiteImagens()
 
     /** Guarda no Drive (pasta "etc") o que só o app enxerga: ajustes, favoritos e capas. */
     val sync = ConfigSync(context, drive, accounts, favoritos, capas, prefs, escopo)
