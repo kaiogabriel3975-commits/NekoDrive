@@ -43,7 +43,7 @@ class CompatibilidadeTest {
         ActivityScenario.launch(MainActivity::class.java).use { app ->
             app.onActivity { activity ->
                 activity.setContent {
-                    val ambiente = remember { Vidro(HazeState(), HazeStyle(blurRadius = 24.dp), fundoSolido = Color.Black) }
+                    val ambiente = remember { Vidro(HazeState(), HazeStyle(tints = emptyList(), blurRadius = 24.dp), fundoSolido = Color.Black) }
                     CompositionLocalProvider(LocalVidro provides ambiente) {
                         Box(Modifier.fillMaxSize()) {
                             val tela = Modifier.fillMaxSize()

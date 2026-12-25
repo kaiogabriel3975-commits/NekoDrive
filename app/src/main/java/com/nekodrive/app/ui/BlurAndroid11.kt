@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -84,18 +84,11 @@ private fun lembrarFiltro(): FiltroLeve {
 @Composable
 internal fun Modifier.vidroAndroid11(vidro: Vidro, gradiente: Boolean): Modifier {
     val filtro = lembrarFiltro()
-    val view = LocalView.current
-    val local = remember { IntArray(2) }
     var pos by remember { mutableStateOf(Offset.Unspecified) }
     val raio = if (gradiente) vidro.estiloCabecalho.blurRadius else vidro.estilo.blurRadius
     val economico = Animacoes.leves || LocalQualidade.current.escala <= 25
     val tinta = vidro.fundoSolido.copy(alpha = if (vidro.fundoSolido == Color.Black) 0.42f else 0.55f)
-    return onGloballyPositioned {
-        view.getLocationOnScreen(local)
-        val tela = Offset(local[0].toFloat(), local[1].toFloat())
-        view.getLocationInWindow(local)
-        pos = it.positionInWindow() + tela - Offset(local[0].toFloat(), local[1].toFloat())
-    }.drawWithContent {
+    return onGloballyPositioned { pos = it.positionOnScreen() }.drawWithContent {
         val areas = vidro.estado.areas
         if (pos.isSpecified && areas.isNotEmpty()) {
             val passo = (raio.toPx() * if (economico) 0.65f else 0.5f).coerceIn(8f, 48f)

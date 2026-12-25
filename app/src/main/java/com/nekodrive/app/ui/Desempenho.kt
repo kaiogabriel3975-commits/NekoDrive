@@ -57,11 +57,15 @@ fun qualidadeAtual(preferencia: PreferenciaVisual): QualidadeVisual {
                 val display = view.display
                 val thread = HandlerThread("NekoDrive-Quadros").apply { start() }
                 val quadros = Window.OnFrameMetricsAvailableListener { _, metricas, _ ->
-                    if (metricas.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L &&
-                        avaliador.registrar(metricas.getMetric(FrameMetrics.TOTAL_DURATION), if (Build.VERSION.SDK_INT >= 31)
+                    if (metricas.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
+                        val prazo = if (Build.VERSION.SDK_INT >= 31) {
                             metricas.getMetric(FrameMetrics.DEADLINE)
-                        else prazoPorFrequencia(display?.refreshRate ?: 60f))) {
-                        penalidade = avaliador.penalidade
+                        } else {
+                            prazoPorFrequencia(display?.refreshRate ?: 60f)
+                        }
+                        if (avaliador.registrar(metricas.getMetric(FrameMetrics.TOTAL_DURATION), prazo)) {
+                            penalidade = avaliador.penalidade
+                        }
                     }
                 }
                 ContextCompat.registerReceiver(context, bateria, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
