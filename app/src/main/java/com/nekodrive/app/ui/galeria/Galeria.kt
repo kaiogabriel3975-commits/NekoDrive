@@ -2,6 +2,10 @@ package com.nekodrive.app.ui.galeria
 
 import com.nekodrive.app.data.tr
 import android.Manifest
+import android.app.KeyguardManager
+import android.os.PowerManager
+import com.nekodrive.app.deveContinuarAudio
+import com.nekodrive.app.reproducaoSolicitada
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -387,25 +391,35 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
             if (!fechando && pager.settledPage == ativa) pager.scrollToPage(destino)
         }
     }
-    // O primeiro quadro pode chegar já em PiP, inclusive depois de trocar de vídeo.
-    LaunchedEffect(emPip, ctrl, ctrl?.tocando) {
-        if (emPip && ctrl != null && ctrl.tocando && ReprodutorSegundoPlano.player !== ctrl.player) {
-            ReprodutorSegundoPlano.iniciar(ctx, ctrl.player, atual.name) { ctrl.salvarAgora() }
-        }
+    // Prepara a sessão antes de perder visibilidade. No bloqueio, ON_STOP pode chegar
+    // sem o app passar pelo PiP, e a tela pode ainda estar ligada em ON_PAUSE.
+    fun manterAudio(c: ControleVideo): Boolean {
+        if (fechando || c.cast.transmitindo || c.erro != null || !c.player.reproducaoSolicitada()) return false
+        if (ReprodutorSegundoPlano.ativo && ReprodutorSegundoPlano.player === c.player) return true
+        return ReprodutorSegundoPlano.iniciar(ctx, c.player, atual.name) { c.salvarAgora() }
     }
-    // Voltou para o app (PiP ampliado ou app reaberto): a notificação sai, o vídeo segue na tela
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ReprodutorSegundoPlano.parar(ctx) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        ctrl?.let { manterAudio(it) }
+    }
+    // Também cobre a troca de vídeo dentro do PiP.
+    LaunchedEffect(emPip, ctrl, ctrl?.reproduzir) {
+        if (emPip && ctrl != null) manterAudio(ctrl)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (activity?.isInPictureInPictureMode != true) ReprodutorSegundoPlano.parar(ctx)
+    }
     DisposableEffect(Unit) { onDispose { ReprodutorSegundoPlano.parar(ctx) } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        val p = ctrl?.player
-        if (activity?.isInPictureInPictureMode == true) {
-            // PiP fechado: só continua se o serviço está de pé e o vídeo estava tocando
-            if (p != null && !(p.isPlaying && ReprodutorSegundoPlano.ativo)) {
-                p.pause()
-                ReprodutorSegundoPlano.parar(ctx)
-            }
-        } else {
-            p?.pause()
+        val c = ctrl ?: return@LifecycleEventEffect
+        val bloqueada = !ctx.getSystemService(PowerManager::class.java).isInteractive ||
+            ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val pip = activity?.isInPictureInPictureMode == true
+        val continuar = deveContinuarAudio(
+            bloqueada, pip, c.player.reproducaoSolicitada(), fechando || c.cast.transmitindo || c.erro != null,
+        )
+        if (!continuar || !manterAudio(c)) {
+            c.player.pause()
+            ReprodutorSegundoPlano.parar(ctx)
         }
     }
     Voltar(

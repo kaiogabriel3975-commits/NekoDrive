@@ -21,7 +21,14 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 
-/** Liga o player da galeria ao serviço que mantém o áudio e a notificação quando o Picture-in-Picture é fechado. */
+internal fun deveContinuarAudio(bloqueada: Boolean, pip: Boolean, reproduzir: Boolean, indisponivel: Boolean) =
+    (bloqueada || pip) && reproduzir && !indisponivel
+
+// isPlaying é falso durante o carregamento, mesmo quando o usuário pediu para tocar.
+internal fun Player.reproducaoSolicitada() =
+    playWhenReady && playbackState != Player.STATE_ENDED && playerError == null
+
+/** Liga o player da galeria à sessão de mídia usada no PiP e com a tela bloqueada. */
 object ReprodutorSegundoPlano {
     @Volatile var player: ExoPlayer? = null
     @Volatile var titulo: String = ""
@@ -39,6 +46,7 @@ object ReprodutorSegundoPlano {
             true
         } catch (e: Exception) {
             this.player = null
+            this.aoSalvar = null
             ativo = false
             false
         }
@@ -65,6 +73,11 @@ class ServicoReproducao : Service() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             handler.removeCallbacks(encerrarPorInatividade)
             if (!isPlaying) handler.postDelayed(encerrarPorInatividade, 10 * 60 * 1000L)
+            atualizar()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) ReprodutorSegundoPlano.aoSalvar?.invoke()
             atualizar()
         }
 
@@ -129,7 +142,11 @@ class ServicoReproducao : Service() {
                             PlaybackState.ACTION_STOP or PlaybackState.ACTION_SEEK_TO,
                     )
                     .setState(
-                        if (tocando) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                        when {
+                            tocando -> PlaybackState.STATE_PLAYING
+                            p.reproducaoSolicitada() && p.playbackState == Player.STATE_BUFFERING -> PlaybackState.STATE_BUFFERING
+                            else -> PlaybackState.STATE_PAUSED
+                        },
                         p.currentPosition.coerceAtLeast(0L),
                         if (tocando) p.playbackParameters.speed else 0f,
                     )
@@ -156,7 +173,7 @@ class ServicoReproducao : Service() {
     }
 
     private fun montarNotificacao(p: ExoPlayer?): Notification {
-        val tocando = p?.isPlaying == true
+        val tocando = p?.reproducaoSolicitada() == true
         val acaoPrincipal = if (tocando) {
             Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_pause), tr("Pausar"), acao(ACAO_PAUSE)).build()
         } else {
