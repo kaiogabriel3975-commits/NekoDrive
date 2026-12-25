@@ -58,7 +58,7 @@ private fun CorTema(vm: DriveViewModel) {
             FilterChip(
                 selected = paletas.none { it.id == vm.corTema },
                 onClick = { vm.definirCorTema(0) },
-                label = { Text(tr("Sistema")) },
+                label = { Text(if (android.os.Build.VERSION.SDK_INT >= 31) tr("Sistema") else tr("Padrão")) },
             )
             paletas.forEach { paleta ->
                 FilterChip(

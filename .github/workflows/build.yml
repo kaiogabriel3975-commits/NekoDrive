@@ -63,12 +63,20 @@ jobs:
           sudo setfacl -m "u:$(whoami):rw" /dev/kvm
           imagem='system-images;android-30;google_apis;x86_64'
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "$imagem"
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n api30 -k "$imagem" -d pixel_4
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n api30 -k "$imagem" -d pixel_4 -p "$ANDROID_AVD_HOME/api30.avd"
+          test -f "$ANDROID_AVD_HOME/api30.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/api30.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/api30.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx api30
       - name: Verificar desfoque e Picture-in-Picture
         run: |
           "$ANDROID_HOME/emulator/emulator" @api30 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
           trap 'tail -30 "$RUNNER_TEMP/emulator.log"; kill "$pid" || true' EXIT
+          sleep 5
+          kill -0 "$pid"
           gradle assembleDebug assembleDebugAndroidTest
           timeout 180 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82

@@ -322,6 +322,7 @@ internal val INGLES: Map<String, String> =
     "Sem sessão do Cast" to "No Cast session",
     "Sem subpastas aqui" to "No subfolders here",
     "Sessão expirada" to "Session expired",
+    "Padrão" to "Default",
     "Sistema" to "System",
     "Sobre" to "About",
     "Sobre o autor" to "About the author",
