@@ -2,7 +2,7 @@ package com.nekodrive.app.ui.galeria
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import com.nekodrive.app.ui.transicao
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.rememberScrollState
@@ -68,7 +68,7 @@ fun Dissolver(
 ) {
     val p by animateFloatAsState(
         targetValue = if (visivel) 0f else 1f,
-        animationSpec = Animacoes.espec(tween(if (visivel) entradaMs else saidaMs), tween(if (visivel) 120 else 150)),
+        animationSpec = Animacoes.espec(transicao(if (visivel) entradaMs else saidaMs), transicao(if (visivel) 120 else 150)),
         label = "dissolver",
     )
     if (p < 1f) {

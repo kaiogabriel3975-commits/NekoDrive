@@ -18,10 +18,11 @@ import androidx.core.view.WindowCompat
  * minSdk 31 garante cores dinâmicas.
  */
 @Composable
-fun NekoDriveTheme(tema: Int = 0, content: @Composable () -> Unit) {
+fun NekoDriveTheme(tema: Int = 0, cor: Int = 0, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val escuro = when (tema) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
-    val scheme = if (escuro) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val scheme = paletas.firstOrNull { it.id == cor }?.esquema(escuro)
+        ?: if (escuro) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     val view = LocalView.current
     SideEffect {
         val janela = (view.context as? Activity)?.window ?: return@SideEffect

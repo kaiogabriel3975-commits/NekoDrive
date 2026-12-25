@@ -2,8 +2,8 @@ package com.nekodrive.app.ui.galeria
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import com.nekodrive.app.ui.mola
+import com.nekodrive.app.ui.transicao
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.nekodrive.app.ui.Animacoes
+import com.nekodrive.app.ui.Velocidade
+import androidx.compose.animation.core.spring
 import com.nekodrive.app.ui.drive.TempoGaleria
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -63,7 +65,7 @@ internal class MovimentoGaleria(
         if (saida != null) return
         distancia = 0f
         scope.launch {
-            posicao.animateTo(Offset.Zero, Animacoes.espec(spring(0.9f, 300f, precisao), tween(120)))
+            posicao.animateTo(Offset.Zero, Animacoes.espec(mola(0.9f, 300f, precisao), transicao(120)))
         }
     }
 
@@ -80,7 +82,7 @@ internal class MovimentoGaleria(
             origem,
             if (Animacoes.normais) tangente else Offset.Zero,
             if (Animacoes.normais) impulso else Offset.Zero,
-            TempoGaleria.rigidezVolta,
+            Velocidade.rigidez(TempoGaleria.rigidezVolta),
             abertura,
         )
         // A posição visível já está capturada. Enquanto a grade prepara a miniatura,

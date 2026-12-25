@@ -22,7 +22,7 @@ class MainActivity : FragmentActivity() {
         window.isNavigationBarContrastEnforced = false
         window.navigationBarDividerColor = Color.TRANSPARENT
         val container = (application as NekoDriveApplication).container
-        setContent { NekoDriveTheme(container.prefs.tema) { NekoDriveApp() } }
+        setContent { NekoDriveTheme(container.prefs.tema, container.prefs.corTema) { NekoDriveApp() } }
     }
 
     override fun onStart() {

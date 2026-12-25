@@ -2,7 +2,6 @@ package com.nekodrive.app.ui
 
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,7 +84,7 @@ class Rebote(
                 aoAtualizar()
             }
             val alvo = if (atualizando && deslocamento > 0f) limiar * 0.7f else 0f
-            animate(deslocamento, alvo, animationSpec = Animacoes.espec(spring(dampingRatio = 0.55f, stiffness = 220f), spring(dampingRatio = 1f, stiffness = 400f))) { v, _ ->
+            animate(deslocamento, alvo, animationSpec = Animacoes.espec(mola(dampingRatio = 0.55f, stiffness = 220f), mola(dampingRatio = 1f, stiffness = 400f))) { v, _ ->
                 deslocamento = v
             }
         }
@@ -129,7 +128,7 @@ fun IndicadorAtualizar(rebote: Rebote, modifier: Modifier = Modifier) {
         rebote.deslocamento > 6f -> 0.35f + 0.65f * progresso
         else -> 0f
     }
-    val escala by animateFloatAsState(alvo, Animacoes.espec(spring(dampingRatio = 0.55f, stiffness = 260f), spring(dampingRatio = 1f, stiffness = 400f)), label = "indicador")
+    val escala by animateFloatAsState(alvo, Animacoes.espec(mola(dampingRatio = 0.55f, stiffness = 260f), mola(dampingRatio = 1f, stiffness = 400f)), label = "indicador")
     if (escala > 0.01f) {
         Box(
             modifier

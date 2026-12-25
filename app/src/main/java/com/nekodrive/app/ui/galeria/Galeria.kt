@@ -35,8 +35,8 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import com.nekodrive.app.ui.mola
+import com.nekodrive.app.ui.transicao
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.rememberSplineBasedDecay
@@ -241,12 +241,12 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
         transitionSpec = {
             val abre = targetState == EnterExitState.Visible
             Animacoes.espec(
-                spring(
+                mola(
                     dampingRatio = if (abre) TempoGaleria.AMORTECIMENTO_ABRIR else TempoGaleria.AMORTECIMENTO_FECHAR,
                     stiffness = if (abre) TempoGaleria.RIGIDEZ_ABRIR else TempoGaleria.rigidezVolta,
                     visibilityThreshold = TempoGaleria.PRECISAO,
                 ),
-                tween(if (abre) 250 else 180),
+                transicao(if (abre) 250 else 180),
             )
         },
         label = "expansaoGaleria",
@@ -534,7 +534,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                             state = pager,
                             pagerSnapDistance = PagerSnapDistance.atMost(3),
                             decayAnimationSpec = rememberSplineBasedDecay(),
-                            snapAnimationSpec = Animacoes.espec(spring(dampingRatio = 0.82f, stiffness = 260f), tween(150)),
+                            snapAnimationSpec = Animacoes.espec(mola(dampingRatio = 0.82f, stiffness = 260f), transicao(150)),
                         ),
                         userScrollEnabled = !zoomado && !fechando,
                         key = { dados.fotos[it].id },
@@ -794,8 +794,8 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                 LaunchedEffect(msg) { if (msg != null) ultimaMsg = msg }
                 AnimatedVisibility(
                     visible = msg != null && !emPip,
-                    enter = Animacoes.entrada(fadeIn(tween(100))),
-                    exit = Animacoes.saida(fadeOut(tween(100))),
+                    enter = Animacoes.entrada(fadeIn(transicao(100))),
+                    exit = Animacoes.saida(fadeOut(transicao(100))),
                     modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
                 ) {
                     Text(
@@ -1002,7 +1002,7 @@ private fun PaginaFoto(
                 val fim = if (alvo <= 1f) Offset.Zero
                 else if (foco != null) deslocamentoParaFoco(foco, inicioDesloc, inicio, alvo, w, h)
                 else inicioDesloc
-                animate(0f, 1f, animationSpec = Animacoes.espec(spring(dampingRatio = 0.9f, stiffness = 260f), tween(150))) { t, _ ->
+                animate(0f, 1f, animationSpec = Animacoes.espec(mola(dampingRatio = 0.9f, stiffness = 260f), transicao(150))) { t, _ ->
                     escala = inicio + (alvo - inicio) * t
                     deslocamento = inicioDesloc + (fim - inicioDesloc) * t
                 }
@@ -1148,7 +1148,7 @@ private fun PaginaVideo(
                 val fim = if (alvo <= 1f) Offset.Zero
                 else if (foco != null) deslocamentoParaFoco(foco, inicioDesloc, inicio, alvo, w, h)
                 else inicioDesloc
-                animate(0f, 1f, animationSpec = Animacoes.espec(spring(dampingRatio = 0.9f, stiffness = 260f), tween(150))) { t, _ ->
+                animate(0f, 1f, animationSpec = Animacoes.espec(mola(dampingRatio = 0.9f, stiffness = 260f), transicao(150))) { t, _ ->
                     escala = inicio + (alvo - inicio) * t
                     deslocamento = inicioDesloc + (fim - inicioDesloc) * t
                 }

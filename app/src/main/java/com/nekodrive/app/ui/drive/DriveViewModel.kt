@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.nekodrive.app.ui.Animacoes
+import com.nekodrive.app.ui.Velocidade
 import com.nekodrive.app.ui.PreferenciaVisual
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -136,6 +137,12 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
     var vibrar by mutableStateOf(c.prefs.vibrar); private set
     var animacoes by mutableIntStateOf(c.prefs.animacoes); private set
     var idioma by mutableIntStateOf(c.prefs.idioma); private set
+    val corTema: Int get() = c.prefs.corTema
+    fun definirCorTema(valor: Int) { c.prefs.corTema = valor }
+    fun definirVelocidadeAnimacoes(valor: Int) {
+        Velocidade.definir(valor)
+        c.prefs.velocidadeAnimacoes = Velocidade.decimos
+    }
     val tema: Int get() = c.prefs.tema
 
     fun definirTema(v: Int) { c.prefs.tema = v }
@@ -254,6 +261,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
 
     init {
         TempoGaleria.esperaMs = c.prefs.esperaFecharMs
+        Velocidade.definir(c.prefs.velocidadeAnimacoes)
         Animacoes.modo = c.prefs.animacoes
         contaAtual = contas.firstOrNull { it.email == c.accounts.currentEmail } ?: contas.firstOrNull()
         viewModelScope.launch {
@@ -325,6 +333,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         idioma = c.prefs.idioma
         I18n.definir(idioma)
         TempoGaleria.esperaMs = esperaFecharMs
+        Velocidade.definir(c.prefs.velocidadeAnimacoes)
         Animacoes.modo = animacoes
         if (ordemAntes != Triple(campo, crescente, pastasPrimeiro)) {
             cache.clear()

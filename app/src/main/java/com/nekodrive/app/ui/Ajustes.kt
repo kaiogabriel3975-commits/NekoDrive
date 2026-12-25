@@ -8,7 +8,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
@@ -37,7 +36,7 @@ object Animacoes {
     val sem: Boolean get() = modo == 2
 
     /** Escolhe a animação conforme o modo: [normal], uma [barata] (curta e sem oscilação) ou nenhuma (snap). */
-    fun <T> espec(normal: FiniteAnimationSpec<T>, barata: FiniteAnimationSpec<T> = tween(150)): FiniteAnimationSpec<T> =
+    fun <T> espec(normal: FiniteAnimationSpec<T>, barata: FiniteAnimationSpec<T> = transicao(150)): FiniteAnimationSpec<T> =
         when (modo) {
             0 -> normal
             1 -> barata
@@ -52,14 +51,14 @@ object Animacoes {
             else -> 0
         }
 
-    fun entrada(normal: EnterTransition, barata: EnterTransition = fadeIn(tween(120))): EnterTransition =
+    fun entrada(normal: EnterTransition, barata: EnterTransition = fadeIn(transicao(120))): EnterTransition =
         when (modo) {
             0 -> normal
             1 -> barata
             else -> EnterTransition.None
         }
 
-    fun saida(normal: ExitTransition, barata: ExitTransition = fadeOut(tween(100))): ExitTransition =
+    fun saida(normal: ExitTransition, barata: ExitTransition = fadeOut(transicao(100))): ExitTransition =
         when (modo) {
             0 -> normal
             1 -> barata

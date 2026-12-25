@@ -1,6 +1,15 @@
 package com.nekodrive.app.ui
 
 import com.nekodrive.app.data.tr
+import com.nekodrive.app.data.I18n
+import com.nekodrive.app.ui.theme.paletas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +48,62 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.nekodrive.app.diagnostico.AppLogger
+
+@Composable
+private fun CorTema(vm: DriveViewModel) {
+    val escuro = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("Cor do tema"), style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = paletas.none { it.id == vm.corTema },
+                onClick = { vm.definirCorTema(0) },
+                label = { Text(tr("Sistema")) },
+            )
+            paletas.forEach { paleta ->
+                FilterChip(
+                    selected = vm.corTema == paleta.id,
+                    onClick = { vm.definirCorTema(paleta.id) },
+                    label = { Text(tr(paleta.nome)) },
+                    leadingIcon = {
+                        Box(Modifier.size(16.dp).background(if (escuro) paleta.escuro else paleta.claro, CircleShape))
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VelocidadeAnimacoes(vm: DriveViewModel) {
+    val titulo = tr("Velocidade das animações")
+    val ativa = vm.animacoes != 2
+    var valor by remember(Velocidade.decimos) { mutableFloatStateOf(Velocidade.decimos.toFloat()) }
+    fun rotulo(n: Int): String {
+        val decimal = if (I18n.emIngles) "." else ","
+        return if (n == 10) "1×" else "${n / 10}$decimal${n % 10}×"
+    }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(rotulo(valor.roundToInt()), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            value = valor,
+            onValueChange = { valor = it },
+            onValueChangeFinished = { vm.definirVelocidadeAnimacoes(valor.roundToInt()) },
+            enabled = ativa,
+            valueRange = Velocidade.MIN.toFloat()..Velocidade.MAX.toFloat(),
+            steps = Velocidade.MAX - Velocidade.MIN - 1,
+            modifier = Modifier.semantics { contentDescription = titulo },
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(Velocidade.MIN, Velocidade.NORMAL, Velocidade.MAX).forEach {
+                Text(rotulo(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
 
 @Composable
 private fun Secao(titulo: String) {
@@ -148,6 +213,7 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
             Desempenho(vm.preferenciaVisual, vm::definirDesempenho)
             Secao(tr("Aparência"))
             LinhaOpcoes(tr("Tema"), listOf(tr("Sistema") to 0, tr("Claro") to 1, tr("Escuro") to 2), vm.tema) { vm.definirTema(it) }
+            CorTema(vm)
             // o nome da opção e os nomes dos idiomas ficam nos dois idiomas, para quem escolheu o errado conseguir voltar
             LinhaOpcoes("Idioma / Language", listOf(tr("Automático") to 0, "Português" to 1, "English" to 2), vm.idioma) { vm.definirIdioma(it) }
             LinhaSwitch(tr("Tela inicial em grade"), if (vm.grade) tr("Grade de miniaturas") else tr("Lista com detalhes"), vm.grade) { vm.alternarModo() }
@@ -208,6 +274,7 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
                     else -> tr("Todas as animações, como foram desenhadas")
                 },
             ) { vm.definirAnimacoes(it) }
+            VelocidadeAnimacoes(vm)
             LinhaSwitch(tr("Vibração ao tocar"), tr("Ao segurar um item e ao arrastar uma foto"), vm.vibrar) { vm.definirVibrar(it) }
             LinhaOpcoes(
                 tr("Pausa ao fechar uma mídia"),

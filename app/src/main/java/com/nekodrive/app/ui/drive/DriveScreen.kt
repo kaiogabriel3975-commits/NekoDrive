@@ -26,8 +26,8 @@ import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import com.nekodrive.app.ui.mola
+import com.nekodrive.app.ui.transicao
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -111,6 +111,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import coil.request.CachePolicy
 import com.nekodrive.app.ui.Animacoes
+import com.nekodrive.app.ui.Velocidade
+import androidx.compose.animation.core.tween
 import com.nekodrive.app.ui.DialogRenomear
 import com.nekodrive.app.ui.LocalGifsAtivos
 import android.graphics.drawable.BitmapDrawable
@@ -180,7 +182,7 @@ internal fun ladoMiniaturaLista(tamanho: Int): Dp = if (tamanho >= 2) 80.dp else
 
 /** Mesma duração de antes (cerca de 500 ms) com curva de desaceleração suave, no estilo das animações do iOS. */
 @OptIn(ExperimentalSharedTransitionApi::class)
-private val CurvaSuave = BoundsTransform { _, _ -> Animacoes.espec(tween(durationMillis = 500, easing = CurvaIOS), tween(220)) }
+private val CurvaSuave = BoundsTransform { _, _ -> Animacoes.espec(transicao(durationMillis = 500, easing = CurvaIOS), transicao(220)) }
 
 /**
  * Elemento compartilhado entre a origem (card/miniatura) e o destino (tela da pasta ou galeria).
@@ -196,7 +198,7 @@ internal fun Modifier.pastaBounds(
     desvanecerOrigem: Boolean = false,
 ): Modifier =
     with(st) {
-        val saida = if (desvanecerOrigem) fadeOut(tween(140)) else ExitTransition.None
+        val saida = if (desvanecerOrigem) fadeOut(transicao(140)) else ExitTransition.None
         this@pastaBounds.sharedBounds(
             rememberSharedContentState(key = chave),
             animatedVisibilityScope = av,
@@ -243,8 +245,8 @@ private val CurvaMidia = BoundsTransform { inicio, fim ->
     fun limite(delta: Float) = (kotlin.math.abs(delta) * TempoGaleria.PRECISAO).coerceAtLeast(0.01f)
     when {
         Animacoes.sem -> snap<Rect>()
-        Animacoes.baratas -> tween(if (volta) 180 else 250)
-        else -> spring(
+        Animacoes.baratas -> transicao(if (volta) 180 else 250)
+        else -> mola(
             dampingRatio = if (volta) TempoGaleria.AMORTECIMENTO_FECHAR else TempoGaleria.AMORTECIMENTO_ABRIR,
             stiffness = if (volta) TempoGaleria.rigidezVolta else TempoGaleria.RIGIDEZ_ABRIR,
             visibilityThreshold = Rect(
@@ -282,14 +284,14 @@ internal fun Modifier.midiaBounds(
     with(st) {
         // A miniatura só substitui a mídia ao fim da volta.
         val entrada = if (miniatura) {
-            fadeIn(tween(TempoGaleria.TROCA_MS, delayMillis = TempoGaleria.voltaMs + TempoGaleria.esperaMs))
+            fadeIn(tween(Velocidade.tempo(TempoGaleria.TROCA_MS), delayMillis = Velocidade.tempo(TempoGaleria.voltaMs) + TempoGaleria.esperaMs))
         } else {
             EnterTransition.None
         }
         val saida = if (miniatura) {
-            fadeOut(tween(120))
+            fadeOut(transicao(120))
         } else {
-            fadeOut(tween(TempoGaleria.TROCA_MS, delayMillis = TempoGaleria.voltaMs + TempoGaleria.esperaMs))
+            fadeOut(tween(Velocidade.tempo(TempoGaleria.TROCA_MS), delayMillis = Velocidade.tempo(TempoGaleria.voltaMs) + TempoGaleria.esperaMs))
         }
         this@midiaBounds.sharedBounds(
             rememberSharedContentState(key = chave),
@@ -330,9 +332,9 @@ fun DriveScreen(
     val alfaTextos = remember { Animatable(1f) }
     LaunchedEffect(vm.grade) {
         if (vm.grade != gradeExibida) {
-            alfaTextos.animateTo(0f, Animacoes.espec(tween(150, easing = CurvaIOS), tween(80)))
+            alfaTextos.animateTo(0f, Animacoes.espec(transicao(150, easing = CurvaIOS), transicao(80)))
             gradeExibida = vm.grade
-            alfaTextos.animateTo(1f, Animacoes.espec(tween(280, easing = CurvaIOS), tween(120)))
+            alfaTextos.animateTo(1f, Animacoes.espec(transicao(280, easing = CurvaIOS), transicao(120)))
         }
     }
 
@@ -372,7 +374,7 @@ fun DriveScreen(
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
                 if (Animacoes.sem) EnterTransition.None togetherWith ExitTransition.None
-                else fadeIn(tween(1)) togetherWith fadeOut(tween(Animacoes.ms(500, 150)))
+                else fadeIn(transicao(1)) togetherWith fadeOut(transicao(Animacoes.ms(500, 150)))
             },
             label = "pasta",
         ) { chavePagina ->
@@ -616,20 +618,20 @@ private fun PaginaPasta(
     // Só a página que nasce de um card (ou volta para ele) usa a forma e a cor do card; as demais
     // (busca, raiz) ficam sempre na cor de fundo, sem o clarão cinza durante a transição.
     val casada = legendaDoCard
-    val raio by av.transition.animateDp(transitionSpec = { Animacoes.espec(tween(500, easing = CurvaIOS), tween(200)) }, label = "raio") {
+    val raio by av.transition.animateDp(transitionSpec = { Animacoes.espec(transicao(500, easing = CurvaIOS), transicao(200)) }, label = "raio") {
         if (it == EnterExitState.Visible || !casada) 0.dp else 14.dp
     }
-    val fundo by av.transition.animateColor(transitionSpec = { Animacoes.espec(tween(500, easing = CurvaIOS), tween(200)) }, label = "fundo") {
+    val fundo by av.transition.animateColor(transitionSpec = { Animacoes.espec(transicao(500, easing = CurvaIOS), transicao(200)) }, label = "fundo") {
         if (it == EnterExitState.Visible || !casada) tema.background else tema.surfaceVariant
     }
     // O conteúdo da pasta entra um pouco depois, para a legenda do card acompanhar a expansão primeiro
     val opacidadeConteudo by av.transition.animateFloat(
         transitionSpec = {
             Animacoes.espec<Float>(
-                if (!casada) tween(350)
-                else if (targetState == EnterExitState.Visible) tween(300, 140)
-                else tween(180),
-                tween(150),
+                if (!casada) transicao(350)
+                else if (targetState == EnterExitState.Visible) transicao(300, 140)
+                else transicao(180),
+                transicao(150),
             )
         },
         label = "conteudo",
@@ -637,7 +639,7 @@ private fun PaginaPasta(
         if (it == EnterExitState.Visible) 1f else 0f
     }
     val alfaLegenda by av.transition.animateFloat(
-        transitionSpec = { Animacoes.espec(tween(if (targetState == EnterExitState.Visible) 260 else 200), tween(120)) },
+        transitionSpec = { Animacoes.espec(transicao(if (targetState == EnterExitState.Visible) 260 else 200), transicao(120)) },
         label = "legenda",
     ) {
         if (it == EnterExitState.Visible) 0f else 1f
@@ -680,7 +682,7 @@ private fun PaginaPasta(
                                     fadeInSpec = null,
                                     fadeOutSpec = null,
                                     placementSpec = if (Animacoes.normais && !transicaoDaPaginaAtiva) {
-                                        spring(
+                                        mola(
                                             dampingRatio = 0.9f,
                                             stiffness = 300f,
                                             visibilityThreshold = IntOffset(1, 1),
@@ -1002,14 +1004,14 @@ private fun tintaMidia(f: DriveFile, neutro: Color, textoNeutro: Color): TintaMi
     val extrair = midia && (modo == 0 || LocalLuzPrincipal.current != null)
     // um toque de preto (22%) deixa o card mais escuro e o texto branco mais legível
     val alvoFundo = if (modo != 0) neutro else dominante?.let { lerp(lerp(tema.surfaceVariant, it, 0.55f), Color.Black, 0.22f) } ?: neutro
-    val fundo by animateColorAsState(alvoFundo, Animacoes.espec(tween(700), tween(150)), label = "corCard")
+    val fundo by animateColorAsState(alvoFundo, Animacoes.espec(transicao(700), transicao(150)), label = "corCard")
     val alvoTexto = when {
         modo == 2 && midia && f.thumbnailLink != null -> Color.White
         modo != 0 || dominante == null -> textoNeutro
         fundo.luminance() > 0.5f -> Color(0xFF1B1B1F)
         else -> Color.White
     }
-    val texto by animateColorAsState(alvoTexto, Animacoes.espec(tween(700), tween(150)), label = "corTexto")
+    val texto by animateColorAsState(alvoTexto, Animacoes.espec(transicao(700), transicao(150)), label = "corTexto")
     val aoCor: ((Color) -> Unit)? = if (extrair) {
         { c ->
             if (c != Color.Unspecified) {
@@ -1084,7 +1086,7 @@ internal fun ItemGrade(
     // pasta com capa: a foto preenche o card inteiro (miniatura + legenda) e o nome ganha uma sombra sutil
     val capaPasta = if (f.isFolder) estado.capa else null
     var capaPronta by remember(capaPasta) { mutableStateOf(false) }
-    val corNome by animateColorAsState(if (capaPasta != null && capaPronta) Color.White else corTexto, Animacoes.espec(tween(300), tween(100)), label = "corNomePasta")
+    val corNome by animateColorAsState(if (capaPasta != null && capaPronta) Color.White else corTexto, Animacoes.espec(transicao(300), transicao(100)), label = "corNomePasta")
     val estiloNome = MaterialTheme.typography.bodySmall.let { if (capaPasta != null && capaPronta) it.copy(shadow = SombraTexto) else it }
     Box(
         Modifier.then(origemCard)

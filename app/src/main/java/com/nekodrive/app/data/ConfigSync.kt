@@ -261,6 +261,7 @@ class ConfigSync(
         ed.apply()
         // o tema é um estado do Compose lido uma vez: precisa ser atualizado à mão
         runCatching { prefs.tema = viewP.getInt("tema", 0) }
+        runCatching { prefs.corTema = viewP.getInt("corTema", 0) }
         meta.edit().putLong("ct", remoto.ct).putString("ch", hashCfg(cfgLocal())).apply()
         principal.post { aoConfigAplicada?.invoke() }
     }

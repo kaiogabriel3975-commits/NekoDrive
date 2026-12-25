@@ -6,6 +6,15 @@ package com.nekodrive.app.data
  */
 internal val INGLES: Map<String, String> =
     mapOf(
+    "Cor do tema" to "Theme color",
+    "Azul" to "Blue",
+    "Violeta" to "Violet",
+    "Rosa" to "Pink",
+    "Coral" to "Coral",
+    "Âmbar" to "Amber",
+    "Verde" to "Green",
+    "Turquesa" to "Turquoise",
+    "Velocidade das animações" to "Animation speed",
     "Esta foto ainda não tem miniatura no Drive." to "Drive has no thumbnail for this photo yet.",
     "Desempenho" to "Performance",
     "Perfil deste aparelho" to "Profile for this device",

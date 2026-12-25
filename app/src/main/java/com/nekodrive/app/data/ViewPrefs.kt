@@ -49,6 +49,15 @@ class ViewPrefs(context: Context) {
         get() = temaEstado
         set(v) { temaEstado = v; p.edit().putInt("tema", v).apply() }
 
+    private var corEstado by mutableIntStateOf(p.getInt("corTema", 0))
+    var corTema: Int
+        get() = corEstado
+        set(v) { corEstado = v; p.edit().putInt("corTema", v).apply() }
+
+    var velocidadeAnimacoes: Int
+        get() = p.getInt("velocidadeAnimacoes", 10)
+        set(v) { p.edit().putInt("velocidadeAnimacoes", v).apply() }
+
     /** Efeito de vidro (blur) nos botões e barras. */
     var vidro: Boolean
         get() = p.getBoolean("vidro", true)

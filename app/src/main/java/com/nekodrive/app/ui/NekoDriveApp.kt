@@ -15,8 +15,6 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.shrinkOut
 import androidx.compose.animation.fadeIn
@@ -253,7 +251,7 @@ fun NekoDriveApp() {
     var congelarNomes by remember { mutableStateOf(false) }
     LaunchedEffect(vm.visualizador != null) {
         congelarNomes = true
-        delay(450)
+        delay(Velocidade.tempo(450).toLong())
         congelarNomes = false
     }
 
@@ -538,8 +536,8 @@ private fun BarraFlutuante(
     AnimatedVisibility(
         visible = visivel,
         modifier = modifier,
-        enter = Animacoes.entrada(slideInVertically(tween(300)) { it * 2 } + fadeIn(tween(300))),
-        exit = Animacoes.saida(slideOutVertically(tween(300)) { it * 2 } + fadeOut(tween(200))),
+        enter = Animacoes.entrada(slideInVertically(transicao(300)) { it * 2 } + fadeIn(transicao(300))),
+        exit = Animacoes.saida(slideOutVertically(transicao(300)) { it * 2 } + fadeOut(transicao(200))),
     ) {
         val forma = RoundedCornerShape(50)
         val luz = LocalLuz.current
@@ -565,7 +563,7 @@ private fun BarraFlutuante(
 private fun ItemBarra(d: Destino, selecionado: Boolean, aoClicar: () -> Unit) {
     val fundo by animateColorAsState(
         if (selecionado) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-        animationSpec = Animacoes.espec(spring(), tween(120)),
+        animationSpec = Animacoes.espec(mola(), transicao(120)),
         label = "itemBarra",
     )
     Row(
@@ -576,8 +574,8 @@ private fun ItemBarra(d: Destino, selecionado: Boolean, aoClicar: () -> Unit) {
         Icon(if (selecionado) d.iconeSelecionado else d.icone, contentDescription = tr(d.rotulo))
         AnimatedVisibility(
             visible = selecionado,
-            enter = Animacoes.entrada(fadeIn() + expandIn(), fadeIn(tween(100))),
-            exit = Animacoes.saida(fadeOut() + shrinkOut(), fadeOut(tween(100))),
+            enter = Animacoes.entrada(fadeIn(mola(stiffness = 400f)) + expandIn(animationSpec = mola(stiffness = 400f)), fadeIn(transicao(100))),
+            exit = Animacoes.saida(fadeOut(mola(stiffness = 400f)) + shrinkOut(animationSpec = mola(stiffness = 400f)), fadeOut(transicao(100))),
         ) {
             Text(tr(d.rotulo), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
         }

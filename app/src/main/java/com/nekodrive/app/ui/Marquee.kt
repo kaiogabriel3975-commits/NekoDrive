@@ -1,7 +1,6 @@
 package com.nekodrive.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.LocalTextStyle
@@ -54,7 +53,7 @@ fun NomeUmaLinha(
     val excede = larguraCaixa > 0 && larguraTexto > larguraCaixa
     // O texto surge com um fade rápido (por exemplo, ao trocar entre grade e lista)
     val opacidade = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { opacidade.animateTo(1f, Animacoes.espec(tween(140), tween(100))) }
+    LaunchedEffect(Unit) { opacidade.animateTo(1f, Animacoes.espec(transicao(140), transicao(100))) }
     val intervalo = with(densidade) { 32.dp.toPx() }
     val ciclo = larguraTexto + intervalo
     val cicloDeVida = LocalLifecycleOwner.current.lifecycle
