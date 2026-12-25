@@ -63,6 +63,7 @@ fun Dissolver(
     modifier: Modifier = Modifier,
     entradaMs: Int = 220,
     saidaMs: Int = 390,
+    opacidade: () -> Float = { 1f },
     conteudo: @Composable BoxScope.() -> Unit,
 ) {
     val p by animateFloatAsState(
@@ -73,7 +74,7 @@ fun Dissolver(
     if (p < 1f) {
         Box(
             modifier.graphicsLayer {
-                alpha = 1f - p
+                alpha = (1f - p) * opacidade()
                 val raio = p * 14.dp.toPx()
                 renderEffect = if (raio > 0.5f && Animacoes.normais) BlurEffect(raio, raio, TileMode.Decal) else null
             },

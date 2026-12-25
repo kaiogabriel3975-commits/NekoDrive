@@ -22,7 +22,7 @@ import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
@@ -207,30 +207,51 @@ internal fun Modifier.pastaBounds(
         )
     }
 
-/** Avisa que a galeria está fechando, para a volta à miniatura durar 0,2 s a mais que a abertura. */
+/** A mesma mola governa os limites compartilhados e a expansão de 0 a 1 da galeria. */
 internal object TempoGaleria {
-    /** Verdadeiro do primeiro instante do fechamento até a galeria sair de cena. */
+    const val AMORTECIMENTO_ABRIR = 0.90f
+    const val RIGIDEZ_ABRIR = 240f
+    const val AMORTECIMENTO_FECHAR = 0.95f
+    const val PRECISAO = 0.001f
+    const val TROCA_MS = 40
     var fechando by mutableStateOf(false)
+    var esperaMs = 0
+    var rigidezVolta = 320f
+        private set
+    var voltaMs by mutableIntStateOf(0)
+        private set
+    var direcao = Offset.Zero
 
-    /** Duração da volta da mídia até a miniatura; a galeria define a cada fechamento conforme o deslize. */
-    var voltaMs by mutableIntStateOf(350)
-
-    /** Mídia parada sobre a miniatura antes da troca. É só visual, mas segura os toques: por isso é curta e ajustável. */
-    var esperaMs = 100
-    const val TROCA_MS = 40 // troca da mídia pela miniatura
-
-    val totalMs: Int get() = voltaMs + esperaMs + TROCA_MS
+    fun iniciarVolta(velocidade: Float) {
+        direcao = Offset.Zero
+        rigidezVolta = 320f + 100f * (velocidade / 2f).coerceIn(0f, 1f)
+        // A troca só começa ao atingir a tolerância da mola. Respeita uma pausa explicitamente escolhida.
+        val mola = FloatSpringSpec(AMORTECIMENTO_FECHAR, rigidezVolta, PRECISAO)
+        voltaMs = Animacoes.ms((mola.getDurationNanos(0f, 1f, 0f) / 1_000_000L).toInt(), 180)
+        fechando = true
+    }
 }
 
-/** Curva do movimento de volta: termina em VOLTA_MS e fica parada até a troca (para a mídia não sair do lugar). */
-private val CurvaVolta = Easing { f -> CurvaIOS.transform((f * TempoGaleria.totalMs / TempoGaleria.voltaMs).coerceAtMost(1f)) }
-
 @OptIn(ExperimentalSharedTransitionApi::class)
-private val CurvaMidia = BoundsTransform { _, _ ->
+private val CurvaMidia = BoundsTransform { inicio, fim ->
+    val volta = TempoGaleria.fechando
+    if (volta) {
+        // A posição real do destino também funciona na lista e depois de mudar de página.
+        TempoGaleria.direcao = fim.center - inicio.center
+    }
+    // Tolerância relativa para que os quatro lados assentem junto com a expansão.
+    fun limite(delta: Float) = (kotlin.math.abs(delta) * TempoGaleria.PRECISAO).coerceAtLeast(0.01f)
     when {
         Animacoes.sem -> snap<Rect>()
-        TempoGaleria.fechando -> tween(durationMillis = TempoGaleria.totalMs, easing = CurvaVolta)
-        else -> tween(durationMillis = Animacoes.ms(500, 250), easing = CurvaIOS)
+        Animacoes.baratas -> tween(if (volta) 180 else 250)
+        else -> spring(
+            dampingRatio = if (volta) TempoGaleria.AMORTECIMENTO_FECHAR else TempoGaleria.AMORTECIMENTO_ABRIR,
+            stiffness = if (volta) TempoGaleria.rigidezVolta else TempoGaleria.RIGIDEZ_ABRIR,
+            visibilityThreshold = Rect(
+                limite(fim.left - inicio.left), limite(fim.top - inicio.top),
+                limite(fim.right - inicio.right), limite(fim.bottom - inicio.bottom),
+            ),
+        )
     }
 }
 
@@ -259,8 +280,7 @@ internal fun Modifier.midiaBounds(
     miniatura: Boolean,
 ): Modifier =
     with(st) {
-        // abrindo: a miniatura some logo e a mídia cresce sozinha; fechando: a mídia volta, fica 0,2 s
-        // sobre o lugar da miniatura e então é trocada por ela
+        // A miniatura só substitui a mídia ao fim da volta.
         val entrada = if (miniatura) {
             fadeIn(tween(TempoGaleria.TROCA_MS, delayMillis = TempoGaleria.voltaMs + TempoGaleria.esperaMs))
         } else {

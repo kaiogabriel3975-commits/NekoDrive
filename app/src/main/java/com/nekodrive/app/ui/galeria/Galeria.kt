@@ -33,12 +33,8 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -124,9 +120,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -185,13 +181,11 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val VELOCIDADES = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-private val CurvaIOS = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 private fun Context.encontrarActivity(): ComponentActivity? {
     var c: Context = this
@@ -209,29 +203,6 @@ private fun tempo(ms: Long): String {
     val ss = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%02d:%02d".format(m, ss)
 }
-
-/**
- * Efeito de fechamento integrado: a mídia encolhe de leve em direção ao centro e o topo inclina para trás em
- * perspectiva (base como referência). [progresso] vai de 0 a 1; a inclinação cresce com o quadrado dele,
- * então começa devagar e ganha velocidade (aceleração). [inclinar] (0 a 1 a 0) é a inclinação que acompanha a
- * animação de fechar até a miniatura. Deve ficar FORA do clip da mídia, senão a inclinação é cortada no formato dela.
- */
-private fun Modifier.efeitoFechar(arrasto: () -> Float, encolher: () -> Float, inclinar: () -> Float): Modifier = this
-    .graphicsLayer {
-        // encolher: diminui com mola (elástico); o deslize vertical segue o dedo, sem elasticidade
-        val e = encolher()
-        val s = 1f - 0.15f * e
-        scaleX = s
-        scaleY = s
-        translationY = arrasto() * size.height * 0.10f
-    }
-    .graphicsLayer {
-        val q = arrasto()
-        // gesto de arrastar (q) + inclinação que acompanha a volta à miniatura: sobe, passa do meio e assenta (inclinar)
-        rotationX = 9f * q * q + 14f * inclinar()
-        transformOrigin = TransformOrigin(0.5f, 1f)
-        cameraDistance = 14f * density
-    }
 
 /**
  * Galeria em tela cheia: fotos e vídeos da pasta na mesma sequência, com deslize horizontal.
@@ -266,49 +237,31 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
     var posSlider by remember { mutableFloatStateOf(0f) }
     var confirmarExclusao by remember { mutableStateOf(false) }
 
-    // progresso: 0 = galeria aberta, 1 = fechada. aparecer: opacidade do fundo preto (a mídia nunca fica transparente)
-    val progresso = remember { Animatable(0f) }
-    val aparecer = remember { Animatable(0f) }
-    val inclinar = remember { Animatable(0f) }
-    val encolher = remember { Animatable(0f) }
-    val ctrlRef = remember { mutableStateOf<ControleVideo?>(null) } // o player só existe mais abaixo; fechar() precisa dele
-    var abriu by remember { mutableStateOf(false) }
+    val expansao = av.transition.animateFloat(
+        transitionSpec = {
+            val abre = targetState == EnterExitState.Visible
+            Animacoes.espec(
+                spring(
+                    dampingRatio = if (abre) TempoGaleria.AMORTECIMENTO_ABRIR else TempoGaleria.AMORTECIMENTO_FECHAR,
+                    stiffness = if (abre) TempoGaleria.RIGIDEZ_ABRIR else TempoGaleria.rigidezVolta,
+                    visibilityThreshold = TempoGaleria.PRECISAO,
+                ),
+                tween(if (abre) 250 else 180),
+            )
+        },
+        label = "expansaoGaleria",
+    ) { if (it == EnterExitState.Visible) 1f else 0f }
+    val movimento = remember(scope, expansao) { MovimentoGaleria(scope, expansao) }
+    val ctrlRef = remember { mutableStateOf<ControleVideo?>(null) }
     var fechando by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        launch { aparecer.animateTo(1f, Animacoes.espec(tween(280), tween(120))) }
-        delay(Animacoes.ms(240).toLong())
-        abriu = true
-    }
     DisposableEffect(Unit) { onDispose { TempoGaleria.fechando = false } }
-    // a mídia diminui com mola atrás do arrasto (e volta com mola ao soltar)
-    LaunchedEffect(Unit) {
-        snapshotFlow { progresso.value }.collectLatest { q ->
-            encolher.animateTo(q, Animacoes.espec(spring(dampingRatio = 0.8f, stiffness = 170f), tween(100)))
-        }
-    }
 
-    /** Fecha por qualquer caminho (gesto, voltar, botão) com a mesma animação integrada. */
-    fun fechar(velocidade: Float = 0f) {
+    fun fechar(velocidade: Float = 0f, vx: Float = 0f) {
         if (fechando) return
         fechando = true
-        // Duração da volta: 350 ms ao fechar por botão; quanto mais longe e mais rápido o deslize, mais curta
-        val longe = progresso.value
-        val rapidez = (velocidade / 3500f).coerceIn(0f, 1f)
-        val ms = Animacoes.ms((350f * (1f - 0.35f * longe) * (1f - 0.30f * rapidez)).toInt().coerceIn(180, 350), barato = 180)
-        TempoGaleria.voltaMs = ms
-        TempoGaleria.fechando = true
-        ctrlRef.value?.player?.pause() // ao soltar o dedo e começar a fechar, o vídeo pausa
+        movimento.soltar(true, velocidade, vx)
+        ctrlRef.value?.player?.pause()
         vm.fecharFoto()
-        // a mídia volta em [ms] e fica mais 0,2 s sobre a miniatura antes da troca
-        scope.launch { aparecer.animateTo(0f, Animacoes.espec(tween(ms + 100), tween(ms))) }
-        scope.launch { progresso.animateTo(0f, Animacoes.espec(tween(minOf(ms, 300), easing = CurvaIOS), tween(ms))) }
-        // a inclinação só existe nas animações normais (nas baratas e sem animações a mídia volta reta)
-        if (Animacoes.normais) {
-            scope.launch {
-                inclinar.animateTo(1f, tween((ms * 0.43f).toInt(), easing = FastOutSlowInEasing))
-                inclinar.animateTo(0f, tween((ms * 0.57f).toInt(), easing = CurvaIOS))
-            }
-        }
     }
 
     // Vidro com blur da galeria: o pager é a fonte; botões e pílulas desfocam o que passa por baixo
@@ -525,22 +478,47 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
             val h = constraints.maxHeight.toFloat()
             luz.largura = constraints.maxWidth.toFloat()
             luz.altura = h
-            val drag = rememberDraggableState { d ->
-                if (!fechando) scope.launch { progresso.snapTo((progresso.value + d / (h * 0.45f)).coerceIn(0f, 1f)) }
-            }
+            movimento.largura = constraints.maxWidth.coerceAtLeast(1).toFloat()
+            movimento.altura = h.coerceAtLeast(1f)
+            val drag = rememberDraggableState { delta -> movimento.mover(delta) }
 
             Box(
                 Modifier.fillMaxSize()
-                    .background(Color.Black.copy(alpha = aparecer.value * (1f - 0.55f * progresso.value)))
+                    .drawBehind { drawRect(Color.Black, alpha = movimento.fundo) }
+                    // Observa a direção sem consumir o toque. O pager ainda decide o gesto horizontal.
+                    .pointerInput(movimento) {
+                        awaitEachGesture {
+                            val toque = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            movimento.rastreador.resetTracking()
+                            movimento.rastreador.addPosition(toque.uptimeMillis, toque.position)
+                            movimento.pinca = false
+                            movimento.lateral = 0f
+                            do {
+                                val evento = awaitPointerEvent(PointerEventPass.Initial)
+                                if (evento.changes.count { it.pressed } > 1) movimento.pinca = true
+                                val atualToque = evento.changes.firstOrNull { it.id == toque.id }
+                                if (atualToque != null) {
+                                    movimento.lateral = atualToque.position.x - toque.position.x
+                                    movimento.rastreador.addPosition(atualToque.uptimeMillis, atualToque.position)
+                                }
+                            } while (evento.changes.any { it.pressed })
+                        }
+                    }
                     .draggable(
                         state = drag,
                         orientation = Orientation.Vertical,
                         enabled = !zoomado && ctrl?.turbo != true && !fechando,
+                        onDragStarted = { movimento.iniciar() },
                         onDragStopped = { velocidadeDedo ->
-                            if (progresso.value > 0.38f || velocidadeDedo > 2500f) {
-                                fechar(velocidadeDedo)
-                            } else {
-                                progresso.animateTo(0f, Animacoes.espec(spring(dampingRatio = 1f, stiffness = 300f), tween(120)))
+                            if (!fechando) {
+                                val vy = velocidadeDedo / movimento.altura
+                                if (!movimento.pinca && !zoomado &&
+                                    FisicaGaleria.fechar(movimento.distancia, vy, movimento.altura)
+                                ) {
+                                    fechar(vy, movimento.rastreador.calculateVelocity().x / movimento.largura)
+                                } else {
+                                    movimento.soltar(false, 0f)
+                                }
                             }
                         },
                     ),
@@ -583,9 +561,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                     ctrl = if (i == ativa) ctrl else null,
                                     token = vm.token,
                                     compartilhar = i == ativa,
-                                    progresso = { progresso.value },
-                                    inclinar = { inclinar.value },
-                                    encolher = { encolher.value },
+                                    movimento = movimento,
                                     st = st,
                                     av = av,
                                     aoZoom = { zoomado = it },
@@ -605,9 +581,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                     token = vm.token,
                                     ehAtual = i == ativa,
                                     compartilhar = i == ativa,
-                                    progresso = { progresso.value },
-                                    inclinar = { inclinar.value },
-                                    encolher = { encolher.value },
+                                    movimento = movimento,
                                     st = st,
                                     av = av,
                                     aoZoom = { zoomado = it },
@@ -619,9 +593,9 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                 }
 
                 // ---------- interface das fotos ----------
-                val chromeOk = abriu && !fechando && !emPip
+                val chromeOk = !fechando && !emPip
                 val mostrarFoto = controles && !ehVideo && chromeOk
-                Dissolver(mostrarFoto, Modifier.align(Alignment.TopCenter)) {
+                Dissolver(mostrarFoto, Modifier.align(Alignment.TopCenter), opacidade = { movimento.controles }) {
                     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                         CirculoVidro(aoClicar = { fechar() }, modifier = Modifier.align(Alignment.CenterStart)) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Voltar"), tint = Color.White)
@@ -635,7 +609,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                         )
                     }
                 }
-                Dissolver(mostrarFoto, Modifier.align(Alignment.BottomCenter)) {
+                Dissolver(mostrarFoto, Modifier.align(Alignment.BottomCenter), opacidade = { movimento.controles }) {
                     PilulaVidro(Modifier.navigationBarsPadding().padding(bottom = 16.dp), toolbar = true) {
                         // GIFs não têm botão de copiar
                         if (!ehGif) BotaoVidro(Icons.Rounded.ContentCopy, tr("Copiar imagem"), copiar)
@@ -660,7 +634,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                 val c = ctrl ?: ultimoCtrl.value
                 val mostrarVideo = ehVideo && ctrl != null && controles && ctrl.pronto && chromeOk &&
                     !ctrl.cast.transmitindo && ctrl.erro == null
-                Dissolver(mostrarVideo, Modifier.fillMaxSize()) {
+                Dissolver(mostrarVideo, Modifier.fillMaxSize(), opacidade = { movimento.controles }) {
                     if (c != null) {
                         CirculoVidro(
                             aoClicar = { fechar() },
@@ -985,9 +959,7 @@ private fun PaginaFoto(
     token: String?,
     ehAtual: Boolean,
     compartilhar: Boolean,
-    progresso: () -> Float,
-    inclinar: () -> Float,
-    encolher: () -> Float,
+    movimento: MovimentoGaleria,
     st: SharedTransitionScope,
     av: AnimatedVisibilityScope,
     aoZoom: (Boolean) -> Unit,
@@ -1004,18 +976,6 @@ private fun PaginaFoto(
     val carregada = remember { arrayOfNulls<Drawable>(1) }
     val animacaoZoom = remember { arrayOfNulls<Job>(1) }
 
-    // Cantos arredondados da miniatura viram cantos retos aos poucos (e o contrário ao fechar)
-    val raio by av.transition.animateDp(
-        transitionSpec = {
-            Animacoes.espec(
-                tween(if (targetState == EnterExitState.Visible) 500 else TempoGaleria.voltaMs, easing = CurvaIOS),
-                tween(if (targetState == EnterExitState.Visible) 250 else TempoGaleria.voltaMs, easing = CurvaIOS),
-            )
-        },
-        label = "raio",
-    ) {
-        if (it == EnterExitState.Visible) 0.dp else 14.dp
-    }
     if (!ehAtual) LaunchedEffect(f.id) { carregada[0] = null }
     val origem = if (compartilhar) Modifier.midiaBounds("foto-${f.id}", st, av, miniatura = false) else Modifier
     // formato real da mídia: a miniatura já carregada na lista (ou a imagem original, se ainda não houver)
@@ -1096,8 +1056,7 @@ private fun PaginaFoto(
             ) {
                 Box(
                     caixa.then(origem)
-                        .efeitoFechar(progresso, encolher, inclinar)
-                        .clip(if (compartilhar) RoundedCornerShape(raio) else RectangleShape),
+                        .let { movimento.aplicar(it, compartilhar) },
                 ) {
                     if (fonte == null) {
                         PreviaGaleria(f, token, escalaMidia, ehAtual) { carregada[0] = it }
@@ -1154,9 +1113,7 @@ private fun PaginaVideo(
     ctrl: ControleVideo?,
     token: String?,
     compartilhar: Boolean,
-    progresso: () -> Float,
-    inclinar: () -> Float,
-    encolher: () -> Float,
+    movimento: MovimentoGaleria,
     st: SharedTransitionScope,
     av: AnimatedVisibilityScope,
     aoZoom: (Boolean) -> Unit,
@@ -1169,17 +1126,6 @@ private fun PaginaVideo(
     val miniaturaCarregada = remember { arrayOfNulls<Drawable>(1) }
     val animacaoZoom = remember { arrayOfNulls<Job>(1) }
 
-    val raio by av.transition.animateDp(
-        transitionSpec = {
-            Animacoes.espec(
-                tween(if (targetState == EnterExitState.Visible) 500 else TempoGaleria.voltaMs, easing = CurvaIOS),
-                tween(if (targetState == EnterExitState.Visible) 250 else TempoGaleria.voltaMs, easing = CurvaIOS),
-            )
-        },
-        label = "raio",
-    ) {
-        if (it == EnterExitState.Visible) 0.dp else 14.dp
-    }
     val origem = if (compartilhar) Modifier.midiaBounds("video-${f.id}", st, av, miniatura = false) else Modifier
     val razao = ctrl?.takeIf { it.pronto }?.proporcao ?: ProporcoesMidia.obter(f.id)
     val escalaMidia = escalaDaMidia(razao)
@@ -1268,8 +1214,7 @@ private fun PaginaVideo(
             ) {
               Box(
                 caixa.then(origem)
-                    .efeitoFechar(progresso, encolher, inclinar)
-                    .clip(if (compartilhar) RoundedCornerShape(raio) else RectangleShape),
+                    .let { movimento.aplicar(it, compartilhar) },
                 contentAlignment = Alignment.Center,
               ) {
                 // ao fechar, com o vídeo pronto, só o vídeo diminui (a miniatura entra depois, na troca)

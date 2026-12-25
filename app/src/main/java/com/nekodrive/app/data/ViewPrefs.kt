@@ -93,7 +93,7 @@ class ViewPrefs(context: Context) {
 
     /** Pausa da mídia sobre a miniatura ao fechar a galeria. */
     var esperaFecharMs: Int
-        get() = p.getInt("esperaFecharMs", 100)
+        get() = p.getInt("esperaFecharMs", 0)
         set(v) { p.edit().putInt("esperaFecharMs", v).apply() }
 
     /** GIFs animam nas miniaturas (desligado: só o primeiro quadro). */
