@@ -17,7 +17,7 @@ class AnimacoesLevesTest {
 
     @Test fun previaNitidaNoCardEDesfocadaAoAmpliar() {
         for (leve in listOf(false, true)) {
-            val limite = if (leve) 2.5f else 5f
+            val limite = if (leve) 5f else 10f
             assertEquals(0f, raioPreviaDp(300f, 0, leve), 0f)
             assertEquals(0f, raioPreviaDp(540f, 1080, leve), 0f)
             assertEquals(limite / 2, raioPreviaDp(725f, 1000, leve), 0.001f)

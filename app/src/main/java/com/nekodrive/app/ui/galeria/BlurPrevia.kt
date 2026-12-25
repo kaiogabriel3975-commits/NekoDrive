@@ -14,7 +14,7 @@ import com.nekodrive.app.ui.Animacoes
 internal fun raioPreviaDp(lado: Float, janela: Int, leve: Boolean): Float {
     if (janela <= 0) return 0f
     val ampliacao = ((lado / janela - 0.5f) / 0.45f).coerceIn(0f, 1f)
-    return ampliacao * if (leve) 2.5f else 5f
+    return ampliacao * if (leve) 5f else 10f
 }
 
 /** Somente na miniatura ampliada. O indicador de progresso e a mídia real ficam fora da camada. */
