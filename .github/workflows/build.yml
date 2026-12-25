@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, android-11]
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -44,7 +44,6 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
 
   teste-api30:
-    if: github.ref == 'refs/heads/android-11'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     permissions:
