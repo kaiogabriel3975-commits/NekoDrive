@@ -83,7 +83,7 @@ class JarMemoria : CookieJar {
  * Remove primeiro o que foi usado há mais tempo quando o total passa de [maxBytes].
  * Igual ao evictor LRU do Media3, mas com limite que pode mudar em tempo de execução.
  */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 class EvictorAjustavel(inicial: Long) : CacheEvictor {
     @Volatile
     var maxBytes: Long = inicial
@@ -138,7 +138,7 @@ class EvictorAjustavel(inicial: Long) : CacheEvictor {
  * Cache único de vídeos e fotos, em cacheDir/midia. Tudo que é assistido (streaming) ou baixado entra aqui,
  * e a limpeza automática respeita o limite de GB.
  */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 class MidiaCache(private val context: Context, private val auth: AuthManager, limiteGb: Int) {
     private val conta = AtomicReference<String?>(null)
     private val evictor = EvictorAjustavel(limiteGb * GB)

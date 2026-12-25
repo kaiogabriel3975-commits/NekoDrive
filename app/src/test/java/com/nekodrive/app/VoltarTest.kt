@@ -25,7 +25,7 @@ class VoltarTest {
             assertEquals(0.2f, progresso, 0f)
             throw CancellationException()
         }
-        conduzirVolta(eventos, true, { p, _ -> progresso = p }, { progresso = 0f }, { pilha.removeAt(1) })
+        conduzirVolta(true, { p, _ -> progresso = p }, { progresso = 0f }, { pilha.removeAt(1) }, eventos::collect)
         assertEquals(0f, progresso, 0f)
         assertEquals(2, pilha.size)
     }
@@ -34,8 +34,9 @@ class VoltarTest {
         var quantidade = 0
         val posicoes = mutableListOf<Float>()
         for (lado in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
-            conduzirVolta(flowOf(evento(0f, lado), evento(0.8f, lado)), true,
-                { p, sentido -> if (p > 0f) posicoes.add(p * sentido) }, { fail() }, { quantidade++ })
+            val eventos = flowOf(evento(0f, lado), evento(0.8f, lado))
+            conduzirVolta(true, { p, sentido -> if (p > 0f) posicoes.add(p * sentido) },
+                { fail() }, { quantidade++ }, eventos::collect)
         }
         assertEquals(2, quantidade)
         assertEquals(listOf(0.8f, -0.8f), posicoes)
@@ -43,8 +44,8 @@ class VoltarTest {
 
     @Test fun botaoEAnimacoesDesligadas() = runBlocking {
         var voltas = 0
-        conduzirVolta(emptyFlow(), true, { _, _ -> fail() }, { fail() }, { voltas++ })
-        conduzirVolta(flowOf(evento(0.6f)), false, { _, _ -> fail() }, { fail() }, { voltas++ })
+        conduzirVolta(true, { _, _ -> fail() }, { fail() }, { voltas++ }, emptyFlow<BackEventCompat>()::collect)
+        conduzirVolta(false, { _, _ -> fail() }, { fail() }, { voltas++ }, flowOf(evento(0.6f))::collect)
         assertEquals(2, voltas)
     }
 

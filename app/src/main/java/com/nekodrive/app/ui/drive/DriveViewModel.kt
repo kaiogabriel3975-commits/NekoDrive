@@ -13,7 +13,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -816,12 +816,14 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         val conta = contaAtual
         if (conta == null) return EstadoArquivo(false, false, null)
         val info = key(conta.email, f.id) {
-            produceState(false to false, versao, f.md5, f.size) {
-                if (!f.isFolder) value = withContext(Dispatchers.IO) {
+            var situacao by remember { mutableStateOf(false to false) }
+            LaunchedEffect(versao, f.md5, f.size, f.isFolder, f.isVideo) {
+                situacao = if (f.isFolder) false to false else withContext(Dispatchers.IO) {
                     c.midia.completo(conta.email, f) to
                         (f.isVideo && c.playback.obter(conta.email, f.id)?.assistido == true)
                 }
-            }.value
+            }
+            situacao
         }
         return EstadoArquivo(
             noCache = info.first,

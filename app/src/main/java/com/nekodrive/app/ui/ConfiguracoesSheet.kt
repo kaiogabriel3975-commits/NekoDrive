@@ -31,6 +31,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -183,8 +185,9 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
     var sobreAutor by remember { mutableStateOf(false) }
     val contexto = LocalContext.current
     val escopo = rememberCoroutineScope()
-    val usado by androidx.compose.runtime.produceState(0L, vm.versaoCache) {
-        value = withContext(Dispatchers.IO) { vm.tamanhoCache() }
+    var usado by remember(vm) { mutableLongStateOf(0L) }
+    LaunchedEffect(vm, vm.versaoCache) {
+        usado = withContext(Dispatchers.IO) { vm.tamanhoCache() }
     }
 
     if (confirmarLimpeza) {

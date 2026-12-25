@@ -163,7 +163,6 @@ import com.nekodrive.app.ui.LocalQualidade
 import com.nekodrive.app.ui.LocalMiniaturasSoCache
 import com.nekodrive.app.data.cache.GifLeve
 import coil.request.CachePolicy
-import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.nekodrive.app.ui.NomeUmaLinha
@@ -210,7 +209,8 @@ private fun tempo(ms: Long): String {
  * Galeria em tela cheia: fotos e vídeos da pasta na mesma sequência, com deslize horizontal.
  * Fotos: zoom, copiar, compartilhar, baixar, favoritar, informações e excluir. Vídeos: player com gestos.
  */
-@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class, UnstableApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, av: AnimatedVisibilityScope) {
     if (dados.fotos.isEmpty()) return
@@ -585,10 +585,13 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                             } else {
                                 // As páginas vizinhas usam apenas a prévia. Só a página assentada resolve o original.
                                 val fonte = if (i == ativa) {
-                                    produceState<FonteFoto?>(null, f.id, vm.versaoCache, vm.contaAtual?.email) {
+                                    val conta = vm.contaAtual?.email
+                                    var resolvida by remember(f.id, conta) { mutableStateOf<FonteFoto?>(null) }
+                                    LaunchedEffect(f.id, conta, vm.versaoCache) {
                                         val local = withContext(Dispatchers.IO) { vm.arquivoLocal(f) }
-                                        value = FonteFoto(local)
-                                    }.value
+                                        resolvida = FonteFoto(local)
+                                    }
+                                    resolvida
                                 } else null
                                 PaginaFoto(
                                     f = f,
@@ -1115,7 +1118,8 @@ private fun PaginaFoto(
  * Página de um vídeo: miniatura até o player ficar pronto; só o vídeo ativo tem player e gestos.
  * Segurar: velocidade turbo; continuar segurando por mais um instante leva o vídeo para outro app (arrastar e soltar).
  */
-@OptIn(ExperimentalSharedTransitionApi::class, UnstableApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun PaginaVideo(
     f: DriveFile,

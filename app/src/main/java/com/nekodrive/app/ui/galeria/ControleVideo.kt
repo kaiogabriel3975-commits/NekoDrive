@@ -85,7 +85,7 @@ private fun rotuloAltura(h: Int): String = when {
 }
 
 /** Player de um vídeo da galeria: estado observável, gestos, legendas, versão convertida e transmissão. */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 class ControleVideo(
     ctx: Context,
     private val vm: DriveViewModel,

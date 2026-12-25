@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -32,19 +32,19 @@ internal fun Voltar(
     confirmar: () -> Unit,
 ) {
     PredictiveBackHandler(enabled = ativo) { eventos ->
-        conduzirVolta(eventos, !Animacoes.sem, mover, cancelar, confirmar)
+        conduzirVolta(!Animacoes.sem, mover, cancelar, confirmar) { eventos.collect(it) }
     }
 }
 
 internal suspend fun conduzirVolta(
-    eventos: Flow<BackEventCompat>,
     animar: Boolean,
     mover: suspend (Float, Float) -> Unit,
     cancelar: () -> Unit,
     confirmar: () -> Unit,
+    coletar: suspend (FlowCollector<BackEventCompat>) -> Unit,
 ) {
     try {
-        eventos.collect { e ->
+        coletar { e ->
             if (animar) mover(e.progress.coerceIn(0f, 1f), if (e.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f)
         }
     } catch (e: CancellationException) {
