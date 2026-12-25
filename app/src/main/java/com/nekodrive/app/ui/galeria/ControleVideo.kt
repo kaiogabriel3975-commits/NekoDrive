@@ -110,6 +110,7 @@ class ControleVideo(
     // a conta do vídeo é a que estava na tela ao abrir: trocar de conta depois não muda de quem é a transmissão
     val cast = CastControle(ctx, vm.midia.servidor, vm.contaAtual?.email)
 
+    var reproduzir by mutableStateOf(true); private set
     var tocando by mutableStateOf(false); private set
 
     /** Superfície em que o vídeo é desenhado; os reflexos tiram dela uma amostra minúscula do quadro atual. */
@@ -144,6 +145,10 @@ class ControleVideo(
     private val email = vm.contaAtual?.email.orEmpty()
 
     private val ouvinte = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            reproduzir = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) { tocando = isPlaying }
 
         override fun onPlaybackStateChanged(state: Int) {

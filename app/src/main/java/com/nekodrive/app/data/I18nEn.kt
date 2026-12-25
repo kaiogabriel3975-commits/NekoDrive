@@ -283,6 +283,8 @@ internal val INGLES: Map<String, String> =
     "Pasta vazia" to "Empty folder",
     "Pastas sempre primeiro" to "Folders always first",
     "Pausa ao fechar uma mídia" to "Pause when closing media",
+    "Vídeo anterior" to "Previous video",
+    "Próximo vídeo" to "Next video",
     "Pausar" to "Pause",
     "Picture-in-Picture indisponível" to "Picture-in-Picture unavailable",
     "Player de vídeo" to "Video player",

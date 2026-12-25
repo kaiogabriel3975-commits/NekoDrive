@@ -2,7 +2,6 @@ package com.nekodrive.app.ui.galeria
 
 import com.nekodrive.app.data.tr
 import android.Manifest
-import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -11,7 +10,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.util.Rational
 import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -230,7 +228,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
     luz.fotos = dados.fotos
     luz.espaco = with(LocalDensity.current) { 16.dp.toPx() }
     luz.raioDp = 520f // distância grande o bastante para um vídeo 16:9 centralizado ainda acender a barra
-    var emPip by remember { mutableStateOf(false) }
+    var emPip by remember(activity) { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     var paisagem by remember { mutableStateOf(false) }
     var menu by remember { mutableIntStateOf(0) } // 0 fechado, 1 principal, 2 velocidade, 3 legendas, 4 resolução
     var arrastandoSlider by remember { mutableStateOf(false) }
@@ -285,7 +283,10 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
     SideEffect { ctrlRef.value = ctrl }
     DisposableEffect(ctrl) {
         ctrl?.iniciar()
-        onDispose { ctrl?.liberar() }
+        onDispose {
+            if (ctrl != null && ReprodutorSegundoPlano.player === ctrl.player) ReprodutorSegundoPlano.parar(ctx)
+            ctrl?.liberar()
+        }
     }
     val ciclo = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(ctrl, ciclo) {
@@ -379,22 +380,17 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
             activity?.removeOnPictureInPictureModeChangedListener(ouvintePip)
             activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars()) }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            activity?.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
         }
     }
-    val razaoPip = Rational(((ctrl?.proporcao ?: (16f / 9f)) * 1000).roundToInt().coerceIn(420, 2380), 1000)
-    LaunchedEffect(razaoPip, ctrl?.tocando, ehVideo) {
-        activity?.setPictureInPictureParams(
-            PictureInPictureParams.Builder().setAspectRatio(razaoPip)
-                .setAutoEnterEnabled(ehVideo && ctrl?.tocando == true).build(),
-        )
+    val entrarPip = controlesPip(activity, ctrl, dados.fotos, ativa, fechando) { destino ->
+        scope.launch {
+            if (!fechando && pager.settledPage == ativa) pager.scrollToPage(destino)
+        }
     }
-    // Entrou no Picture-in-Picture tocando: cria o serviço com a notificação (o app ainda está visível, então o
-    // sistema permite). Se o PiP for fechado no X, o áudio segue e os controles ficam na notificação.
-    LaunchedEffect(emPip) {
-        val c = ctrl
-        if (emPip && c != null && c.tocando) {
-            ReprodutorSegundoPlano.iniciar(ctx, c.player, atual.name) { c.salvarAgora() }
+    // O primeiro quadro pode chegar já em PiP, inclusive depois de trocar de vídeo.
+    LaunchedEffect(emPip, ctrl, ctrl?.tocando) {
+        if (emPip && ctrl != null && ctrl.tocando && ReprodutorSegundoPlano.player !== ctrl.player) {
+            ReprodutorSegundoPlano.iniciar(ctx, ctrl.player, atual.name) { ctrl.salvarAgora() }
         }
     }
     // Voltou para o app (PiP ampliado ou app reaberto): a notificação sai, o vídeo segue na tela
@@ -699,23 +695,8 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                         if (estadoAtual.noCache) tr("Salvo no cache") else tr("Baixar"),
                                         { vm.baixar(atual) },
                                     )
-                                    // aparelhos sem Picture-in-Picture (alguns Android Go) não mostram o botão
-                                    if (activity != null &&
-                                        activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
-                                    ) {
-                                        BotaoVidro(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", {
-                                            val entrou = runCatching {
-                                                activity.enterPictureInPictureMode(
-                                                    PictureInPictureParams.Builder().setAspectRatio(razaoPip).build(),
-                                                )
-                                            }.getOrDefault(false)
-                                            // PiP desativado para o app nas configurações do Android: avisa em vez de não fazer nada
-                                            if (!entrou) {
-                                                android.widget.Toast.makeText(
-                                                    activity, tr("Picture-in-Picture indisponível"), android.widget.Toast.LENGTH_SHORT,
-                                                ).show()
-                                            }
-                                        })
+                                    if (entrarPip != null) {
+                                        BotaoVidro(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", entrarPip)
                                     }
                                     BotaoVidro(Icons.Rounded.Delete, tr("Mover para a lixeira"), { confirmarExclusao = true })
                                     // Três pontos: o menu em si é desenhado com blur mais abaixo
@@ -811,6 +792,12 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                 // Ícone de carregamento sempre que o vídeo estiver carregando (inclusive ao reencher o buffer)
                 if (ctrl != null && (ctrl.carregando || !ctrl.pronto) && ctrl.erro == null) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                    if (chromeOk && entrarPip != null && !mostrarVideo) {
+                        CirculoVidro(
+                            aoClicar = entrarPip,
+                            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+                        ) { Icon(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", tint = Color.White) }
+                    }
                 }
                 ctrl?.erro?.let { msgErro ->
                     Column(
