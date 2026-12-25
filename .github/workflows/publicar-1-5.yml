@@ -1,0 +1,35 @@
+name: Publicar NekoDrive 1.5
+on:
+  push:
+    branches: [release/1.5-201d978]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nekodrive-apk
+          run-id: 51818636550
+          github-token: ${{ github.token }}
+      - name: Conferir APK e publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          echo 'd09b87fa07abe4f7b8e9e502c64e5e7159a26c25c4aa49056175fb37162a309f  app-release.apk' | sha256sum -c -
+          mv app-release.apk NekoDrive-1.5.apk
+          gh release create 1.5 NekoDrive-1.5.apk --target 201d9784ce3154ca6211f1e28446e3ada8e21c0d --title 'NekoDrive 1.5' --notes 'Requer Android 12 (API 31) ou superior.
+
+          - Animações leves, velocidade ajustável e seletor de cor do tema.
+          - Gestos preditivos e transições de pastas, fotos e vídeos.
+          - Desfoque progressivo das miniaturas durante o carregamento.
+          - Navegação entre vídeos em Picture-in-Picture e reprodução com a tela bloqueada.
+
+          SHA-256 do APK: `d09b87fa07abe4f7b8e9e502c64e5e7159a26c25c4aa49056175fb37162a309f`'
+          gh release view 1.5 --json url,isDraft,isPrerelease,assets
+          gh release download 1.5 -p NekoDrive-1.5.apk -D verificacao
+          cmp NekoDrive-1.5.apk verificacao/NekoDrive-1.5.apk
