@@ -259,7 +259,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
     fun fechar(velocidade: Float = 0f, vx: Float = 0f) {
         if (fechando) return
         fechando = true
-        movimento.soltar(true, velocidade, vx)
+        movimento.fechar(velocidade, vx)
         ctrlRef.value?.player?.pause()
         vm.fecharFoto()
     }
@@ -517,7 +517,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                 ) {
                                     fechar(vy, movimento.rastreador.calculateVelocity().x / movimento.largura)
                                 } else {
-                                    movimento.soltar(false, 0f)
+                                    movimento.cancelar()
                                 }
                             }
                         },

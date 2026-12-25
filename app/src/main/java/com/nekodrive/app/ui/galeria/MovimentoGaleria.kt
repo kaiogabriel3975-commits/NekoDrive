@@ -6,6 +6,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
@@ -25,7 +28,7 @@ internal class MovimentoGaleria(
 ) {
     private val posicao = Animatable(Offset.Zero, Offset.VectorConverter)
     private val precisao = Offset(0.0003f, 0.0003f)
-    private var inicioVolta = 1f
+    private var saida by mutableStateOf<SaidaGaleria?>(null)
     var largura = 1f
     var altura = 1f
     val rastreador = VelocityTracker()
@@ -35,10 +38,10 @@ internal class MovimentoGaleria(
         private set
 
     private val abertura get() = expansao.value.coerceIn(0f, 1f)
-    private val arrasto get() = (posicao.value.y / FisicaGaleria.LIMITE).coerceIn(0f, 1f)
+    private fun arrasto(p: Offset) = (p.y / FisicaGaleria.LIMITE).coerceIn(0f, 1f)
+    private val arrasto get() = arrasto(saida?.origem ?: posicao.value)
     val fundo get() = abertura * (1f - 0.55f * arrasto)
     val controles get() = abertura * (1f - 1.45f * arrasto).coerceIn(0f, 1f)
-    private val canto get() = 1f - abertura * (1f - 0.65f * arrasto)
 
     fun iniciar() { distancia = 0f }
 
@@ -50,46 +53,64 @@ internal class MovimentoGaleria(
         val alvo = Offset(x, y)
         // Animatable preserva a velocidade ao trocar o alvo, inclusive ao inverter o gesto.
         scope.launch {
+            if (saida != null) return@launch
             if (Animacoes.normais) posicao.animateTo(alvo, spring(0.9f, 640f, precisao))
             else posicao.snapTo(alvo)
         }
     }
 
-    fun soltar(fechar: Boolean, velocidade: Float, vx: Float = 0f) {
-        if (fechar) {
-            inicioVolta = abertura.coerceAtLeast(0.001f)
-            TempoGaleria.iniciarVolta(velocidade)
+    fun cancelar() {
+        if (saida != null) return
+        distancia = 0f
+        scope.launch {
+            posicao.animateTo(Offset.Zero, Animacoes.espec(spring(0.9f, 300f, precisao), tween(120)))
         }
+    }
+
+    fun fechar(velocidade: Float, vx: Float) {
+        if (saida != null) return
+        val origem = posicao.value
+        val tangente = posicao.velocity
         val impulso = Offset(
             (vx * 0.15f).coerceIn(-0.7f, 0.7f),
             FisicaGaleria.impulsoY(distancia, velocidade),
         )
-        distancia = 0f
-        scope.launch {
-            posicao.animateTo(
-                Offset.Zero,
-                Animacoes.espec(spring(if (fechar) 0.95f else 0.9f, if (fechar) 320f else 300f, precisao), tween(120)),
-                initialVelocity = if (Animacoes.normais) impulso else Offset.Zero,
-            )
-        }
+        TempoGaleria.iniciarVolta(velocidade)
+        saida = SaidaGaleria(
+            origem,
+            if (Animacoes.normais) tangente else Offset.Zero,
+            if (Animacoes.normais) impulso else Offset.Zero,
+            TempoGaleria.rigidezVolta,
+            abertura,
+        )
+        // A posição visível já está capturada. Enquanto a grade prepara a miniatura,
+        // a mídia permanece exatamente onde foi solta.
+        scope.launch { posicao.stop() }
     }
 
     fun aplicar(modifier: Modifier, atual: Boolean): Modifier = modifier.graphicsLayer {
+        val volta = saida
+        val restante = volta?.restante(abertura) ?: 1f
+        val deslocamento = volta?.deslocamento(restante) ?: posicao.value
+        val q = arrasto(deslocamento)
         clip = true
+        val canto = 1f - abertura * (1f - 0.65f * q)
         shape = if (atual) RoundedCornerShape(14.dp * canto) else RectangleShape
-        val volta = TempoGaleria.fechando
-        val restante = if (volta) (abertura / inicioVolta).coerceIn(0f, 1f) else 1f
-        val q = arrasto * restante
-        val deslocamento = posicao.value
-        translationX = largura * deslocamento.x * restante
-        translationY = altura * deslocamento.y.coerceIn(0f, 0.14f) * restante
+        translationX = largura * deslocamento.x
+        translationY = altura * deslocamento.y.coerceIn(0f, 0.14f)
         scaleX = 1f - 0.18f * q
         scaleY = scaleX
         if (Animacoes.normais) {
-            val arco = FisicaGaleria.arco(restante)
-            val destino = TempoGaleria.direcao
-            val x = (deslocamento.x * 16f * restante + arco * destino.x * 2.5f / largura).coerceIn(-1f, 1f)
-            val y = (q - arco * destino.y * 2.5f / altura).coerceIn(-1f, 1f)
+            var x = (deslocamento.x * 16f).coerceIn(-1f, 1f)
+            var y = q
+            if (volta != null) {
+                // sharedBounds mede a caixa antes da transformação da camada.
+                val destino = TempoGaleria.direcao
+                val dx = destino.x / largura - volta.origem.x
+                val dy = destino.y / altura - volta.origem.y
+                x = volta.inclinacao(x, volta.origem.x * 16f, dx * 2.5f, restante)
+                y = volta.inclinacao(y, arrasto(volta.origem), -dy * 2.5f, restante)
+            }
             transformOrigin = TransformOrigin(0.5f + 0.15f * x, 0.5f + 0.22f * y)
             cameraDistance = 18f * density
             rotationX = 14f * y
