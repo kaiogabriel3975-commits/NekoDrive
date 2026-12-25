@@ -10,6 +10,10 @@ data class QualidadeVisual(
     val decodificacoes: Int,
     val ladoFoto: Int,
 ) {
+    /** Limita só o relógio dos reflexos. Preserva a preferência e os perfis de menor consumo. */
+    fun paraAnimacoes(leves: Boolean) =
+        if (leves && reflexosFps > 20) copy(reflexosFps = 20) else this
+
     companion object {
         val economica = QualidadeVisual(25, 15, 1, 1, 1600)
         val equilibrada = QualidadeVisual(50, 30, 3, 2, 2400)

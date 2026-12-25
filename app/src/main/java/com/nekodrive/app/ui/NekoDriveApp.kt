@@ -155,7 +155,7 @@ fun NekoDriveApp() {
 
     // Vidro com blur: estilo geral e estilo do cabeçalho (gradiente de blur)
     val corVidro = MaterialTheme.colorScheme.surface
-    val qualidade = qualidadeAtual(vm.preferenciaVisual)
+    val qualidade = qualidadeAtual(vm.preferenciaVisual).paraAnimacoes(Animacoes.leves)
     SideEffect { container.imagens.ajustar(qualidade.decodificacoes) }
     val vidroEstado = remember { HazeState() }
     val fatorBlur = when (vm.blurIntensidade) { 0 -> 0.5f; 2 -> 1.5f; else -> 1f }
@@ -350,7 +350,11 @@ private fun Principal(
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
                 if (Animacoes.sem) EnterTransition.None togetherWith ExitTransition.None
-                else if (targetState == Destino.Drive) {
+                else if (Animacoes.leves) {
+                    (fadeIn(transicao(120)) togetherWith fadeOut(transicao(120))).apply {
+                        if (targetState == Destino.Drive) targetContentZIndex = -1f
+                    }
+                } else if (targetState == Destino.Drive) {
                     (fadeIn(transicao(180)) togetherWith
                         (scaleOut(transicao(240), targetScale = 0.87f) + fadeOut(transicao(240))))
                         .apply { targetContentZIndex = -1f }

@@ -56,8 +56,11 @@ internal class MovimentoGaleria(
         // Animatable preserva a velocidade ao trocar o alvo, inclusive ao inverter o gesto.
         scope.launch {
             if (saida != null) return@launch
-            if (Animacoes.normais) posicao.animateTo(alvo, spring(0.9f, 640f, precisao))
-            else posicao.snapTo(alvo)
+            when {
+                Animacoes.sem -> posicao.snapTo(alvo)
+                Animacoes.leves -> posicao.animateTo(alvo, spring(1f, 900f, precisao))
+                else -> posicao.animateTo(alvo, spring(0.9f, 640f, precisao))
+            }
         }
     }
 

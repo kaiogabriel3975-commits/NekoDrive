@@ -266,10 +266,10 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
             Secao(tr("Animações e toque"))
             LinhaOpcoes(
                 tr("Animações"),
-                listOf(tr("Normais") to 0, tr("Baratas") to 1, tr("Sem animações") to 2),
+                listOf(tr("Normais") to 0, tr("Leves") to 1, tr("Sem animações") to 2),
                 vm.animacoes,
                 descricao = when (vm.animacoes) {
-                    1 -> tr("Transições curtas, sem blur de dissolução, sem inclinação e sem molas: pesam bem menos na GPU")
+                    1 -> tr("Transições curtas, sem inclinação nem desfoque de dissolução. Reflexos limitados a 20 FPS.")
                     2 -> tr("Tudo acontece na hora, sem transições (os nomes longos também param de rolar)")
                     else -> tr("Todas as animações, como foram desenhadas")
                 },

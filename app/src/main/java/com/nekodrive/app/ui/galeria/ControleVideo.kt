@@ -116,7 +116,8 @@ class ControleVideo(
     /** Superfície em que o vídeo é desenhado; os reflexos tiram dela uma amostra minúscula do quadro atual. */
     var textura: android.view.TextureView? = null
     var carregando by mutableStateOf(true); private set
-    /** Verdadeiro depois do primeiro quadro pronto: antes disso é a tela de carregamento. */
+    /** STATE_READY pode chegar antes de a textura receber a imagem. */
+    var primeiroQuadro by mutableStateOf(false); private set
     var pronto by mutableStateOf(false); private set
     var duracao by mutableLongStateOf(0L); private set
     var posicao by mutableLongStateOf(0L); private set
@@ -150,6 +151,8 @@ class ControleVideo(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) { tocando = isPlaying }
+
+        override fun onRenderedFirstFrame() { primeiroQuadro = true }
 
         override fun onPlaybackStateChanged(state: Int) {
             carregando = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE

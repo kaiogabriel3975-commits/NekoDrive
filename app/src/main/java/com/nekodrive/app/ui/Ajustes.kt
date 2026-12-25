@@ -23,8 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 /**
  * Modo de animações do app (ajuste "Animações"):
  *  0 = normais (tudo como foi desenhado);
- *  1 = baratas para a GPU: durações curtas, sem blur de dissolução, sem inclinação, sem camadas extras por item e
- *      sem molas que oscilam (só fades e movimentos simples);
+ *  1 = leves: durações curtas, sem blur de dissolução, sem inclinação, sem camadas extras por item e
+ *      com molas sem oscilação nos gestos;
  *  2 = sem animações: todas as transições acontecem na hora.
  * Fica em estado do Compose, então quem lê [modo] na composição se atualiza quando o ajuste muda.
  */
@@ -32,7 +32,7 @@ object Animacoes {
     var modo by mutableIntStateOf(0)
 
     val normais: Boolean get() = modo == 0
-    val baratas: Boolean get() = modo == 1
+    val leves: Boolean get() = modo == 1
     val sem: Boolean get() = modo == 2
 
     /** Escolhe a animação conforme o modo: [normal], uma [barata] (curta e sem oscilação) ou nenhuma (snap). */

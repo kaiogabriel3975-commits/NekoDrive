@@ -931,7 +931,8 @@ private fun PreviaGaleria(
     token: String?,
     escalaMidia: ContentScale,
     mostrarProgresso: Boolean,
-    aoCarregar: (Drawable) -> Unit,
+    desfocar: Boolean,
+    aoCarregar: (Drawable) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val soCache = LocalMiniaturasSoCache.current
@@ -947,7 +948,8 @@ private fun PreviaGaleria(
                     .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
                     .build()
             }
-            AsyncImage(pedido, f.name, Modifier.fillMaxSize(), contentScale = escalaMidia,
+            val imagem = if (desfocar) Modifier.fillMaxSize().blurPrevia() else Modifier.fillMaxSize()
+            AsyncImage(pedido, f.name, imagem, contentScale = escalaMidia,
                 onSuccess = { aoCarregar(it.result.drawable) })
         }
         if (mostrarProgresso) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
@@ -1066,7 +1068,7 @@ private fun PaginaFoto(
                         .let { movimento.aplicar(it, compartilhar) },
                 ) {
                     if (fonte == null) {
-                        PreviaGaleria(f, token, escalaMidia, ehAtual) { carregada[0] = it }
+                        PreviaGaleria(f, token, escalaMidia, ehAtual, desfocar = ehAtual) { carregada[0] = it }
                     } else {
                         // Não troca a resolução de uma foto já aberta em resposta aos próprios quadros de zoom.
                         val ladoAlvo = LocalQualidade.current.ladoFoto
@@ -1099,8 +1101,8 @@ private fun PaginaFoto(
                                     GifLeve.agendar(ctx, f.id, f.modifiedTime, chave)
                                 }
                             },
-                            loading = { PreviaGaleria(f, token, escalaMidia, true) { carregada[0] = it } },
-                            error = { PreviaGaleria(f, token, escalaMidia, false) { carregada[0] = it } },
+                            loading = { PreviaGaleria(f, token, escalaMidia, true, desfocar = ehAtual) { carregada[0] = it } },
+                            error = { PreviaGaleria(f, token, escalaMidia, false, desfocar = false) { carregada[0] = it } },
                         )
                     }
                 }
@@ -1130,7 +1132,6 @@ private fun PaginaVideo(
     val escopo = rememberCoroutineScope()
     var escala by remember { mutableFloatStateOf(1f) }
     var deslocamento by remember { mutableStateOf(Offset.Zero) }
-    val miniaturaCarregada = remember { arrayOfNulls<Drawable>(1) }
     val animacaoZoom = remember { arrayOfNulls<Job>(1) }
 
     val origem = if (compartilhar) Modifier.midiaBounds("video-${f.id}", st, av, miniatura = false) else Modifier
@@ -1224,11 +1225,6 @@ private fun PaginaVideo(
                     .let { movimento.aplicar(it, compartilhar) },
                 contentAlignment = Alignment.Center,
               ) {
-                // ao fechar, com o vídeo pronto, só o vídeo diminui (a miniatura entra depois, na troca)
-                val soVideo = TempoGaleria.fechando && ctrl != null && ctrl.pronto
-                if (f.thumbnailLink != null && !soVideo) {
-                    PreviaGaleria(f, token, escalaMidia, false) { miniaturaCarregada[0] = it }
-                }
                 if (ctrl != null) {
                     key(ctrl) {
                         // O vídeo COBRE a moldura (recorte central, igual à miniatura): em pé encosta nas laterais,
@@ -1248,6 +1244,11 @@ private fun PaginaVideo(
                             },
                         )
                     }
+                }
+                // Por cima da textura até o primeiro quadro, nunca durante rebuffer ou pausa.
+                if (f.thumbnailLink != null && ctrl?.primeiroQuadro != true) {
+                    PreviaGaleria(f, token, escalaMidia, mostrarProgresso = false,
+                        desfocar = ctrl != null && ctrl.erro == null)
                 }
               }
             }

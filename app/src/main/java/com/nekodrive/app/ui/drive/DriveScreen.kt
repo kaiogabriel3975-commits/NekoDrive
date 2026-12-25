@@ -114,6 +114,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import coil.request.CachePolicy
 import com.nekodrive.app.ui.Animacoes
+import com.nekodrive.app.ui.LocalRolando
 import com.nekodrive.app.ui.Velocidade
 import androidx.compose.animation.core.tween
 import com.nekodrive.app.ui.DialogRenomear
@@ -167,6 +168,7 @@ import com.nekodrive.app.ui.galeria.CirculoVidro
 import com.nekodrive.app.ui.galeria.ItemMenuVidro
 import com.nekodrive.app.ui.galeria.MenuVidro
 import com.nekodrive.app.ui.galeria.PilulaVidro
+import com.nekodrive.app.ui.galeria.blurPrevia
 import com.nekodrive.app.ui.rememberRebote
 import com.nekodrive.app.ui.vidro
 import kotlinx.coroutines.launch
@@ -264,7 +266,7 @@ private val CurvaMidia = BoundsTransform { inicio, fim ->
     fun limite(delta: Float) = (kotlin.math.abs(delta) * TempoGaleria.PRECISAO).coerceAtLeast(0.01f)
     when {
         Animacoes.sem -> snap<Rect>()
-        Animacoes.baratas -> transicao(if (volta) 180 else 250)
+        Animacoes.leves -> transicao(if (volta) 180 else 250)
         else -> mola(
             dampingRatio = if (volta) TempoGaleria.AMORTECIMENTO_FECHAR else TempoGaleria.AMORTECIMENTO_ABRIR,
             stiffness = if (volta) TempoGaleria.rigidezVolta else TempoGaleria.RIGIDEZ_ABRIR,
@@ -312,8 +314,9 @@ internal fun Modifier.midiaBounds(
         } else {
             fadeOut(tween(Velocidade.tempo(TempoGaleria.TROCA_MS), delayMillis = Velocidade.tempo(TempoGaleria.voltaMs) + TempoGaleria.esperaMs))
         }
-        this@midiaBounds.sharedBounds(
-            rememberSharedContentState(key = chave),
+        val estado = rememberSharedContentState(key = chave)
+        val limites = this@midiaBounds.sharedBounds(
+            estado,
             animatedVisibilityScope = av,
             enter = Animacoes.entrada(entrada, entrada),
             exit = Animacoes.saida(saida, saida),
@@ -321,6 +324,10 @@ internal fun Modifier.midiaBounds(
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
             clipInOverlayDuringTransition = SemCorte,
         )
+        // Durante os primeiros 120 ms da abertura a miniatura de origem ainda é visível.
+        if (miniatura && estado.isMatchFound && !Animacoes.sem && !TempoGaleria.fechando && isTransitionActive)
+            limites.blurPrevia()
+        else limites
     }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -662,7 +669,8 @@ private fun PaginaPasta(
                 else if (!casada) transicao(350)
                 else if (targetState == EnterExitState.Visible) transicao(300, 140)
                 else transicao(180),
-                transicao(150),
+                // Na volta, a capa aparece entre 120 e 175 ms. Só então termina a saída do conteúdo.
+                if (fechando) transicao(65, 120) else transicao(150),
             )
         },
         label = "conteudo",
@@ -707,32 +715,23 @@ private fun PaginaPasta(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(lista, key = { it.id }) { f ->
-                            // Ao trocar entre grade e lista, os itens deslizam suavemente para o novo lugar
-                            Box(
+                            val animarItem = if (Animacoes.normais) {
                                 Modifier.animateItem(
                                     fadeInSpec = null,
                                     fadeOutSpec = null,
-                                    placementSpec = if (Animacoes.normais && !transicaoDaPaginaAtiva) {
-                                        mola(
-                                            dampingRatio = 0.9f,
-                                            stiffness = 300f,
-                                            visibilityThreshold = IntOffset(1, 1),
-                                        )
-                                    } else {
-                                        null
-                                    },
+                                    placementSpec = if (transicaoDaPaginaAtiva) null else mola(
+                                        dampingRatio = 0.9f,
+                                        stiffness = 300f,
+                                        visibilityThreshold = IntOffset(1, 1),
+                                    ),
                                 ).graphicsLayer {
-                                    // troca grade/lista: o item esmaece e encolhe de leve, muda de lugar e volta
-                                    // (só nas animações normais: uma camada por item pesa na GPU)
-                                    if (Animacoes.normais) {
-                                        val a = alfaTextos()
-                                        alpha = 0.25f + 0.75f * a
-                                        val e = 0.96f + 0.04f * a
-                                        scaleX = e
-                                        scaleY = e
-                                    }
-                                },
-                            ) {
+                                    val a = alfaTextos()
+                                    alpha = 0.25f + 0.75f * a
+                                    scaleX = 0.96f + 0.04f * a
+                                    scaleY = scaleX
+                                }
+                            } else Modifier
+                            Box(animarItem) {
                                 if (grade) {
                                     ItemGrade(
                                         f, vm.token, f.id in vm.selecionados, vm.estadoDe(f), st, av, avExterno,
@@ -852,11 +851,12 @@ private fun Miniatura(
             // pasta com capa: a foto escolhida preenche o espaço, com um selo de pasta no canto
             if (!capaNoCard) CapaPasta(capa, token, f.name, Modifier.fillMaxSize(), link = estado.capaLink, idPasta = f.id)
         } else if (!f.isFolder && f.thumbnailLink != null) {
-            val semAnimacao = Animacoes.sem
+            // Captura a rolagem ao criar o pedido. Parar de rolar não deve reiniciar o carregamento.
+            val dissolver = Animacoes.normais || (Animacoes.leves && !LocalRolando.current)
             val luz = LocalLuzPrincipal.current
             val escopo = rememberCoroutineScope()
             val versao = f.md5 ?: f.modifiedTime
-            val request = remember(context, f.id, f.modifiedTime, f.thumbnailLink, token, soCache, semAnimacao) {
+            val request = remember(context, f.id, f.modifiedTime, f.thumbnailLink, token, soCache, Animacoes.modo) {
                 val chave = "miniatura-thumb-${f.id}-${f.modifiedTime}"
                 ImageRequest.Builder(context)
                     .data(f.thumbnailLink)
@@ -865,7 +865,7 @@ private fun Miniatura(
                     .memoryCacheKey(chave)
                     .networkCachePolicy(if (soCache) CachePolicy.DISABLED else CachePolicy.ENABLED)
                     .allowHardware(false)
-                    .crossfade(!semAnimacao)
+                    .crossfade(dissolver)
                     .build()
             }
             AsyncImage(
@@ -1004,9 +1004,9 @@ private fun CapaPasta(
 ) {
     val context = LocalContext.current
     val soCache = LocalMiniaturasSoCache.current
-    val semAnimacao = Animacoes.sem
+    val dissolver = Animacoes.normais || (Animacoes.leves && !LocalRolando.current)
     val renovar = LocalRenovarCapa.current
-    val pedido = remember(capa, link, token, soCache, semAnimacao) {
+    val pedido = remember(capa, link, token, soCache, Animacoes.modo) {
         ImageRequest.Builder(context)
             // Sem link, o endereço antigo serve exclusivamente para ler capas já em disco.
             .data(link ?: "https://www.googleapis.com/drive/v3/files/$capa?alt=media")
@@ -1015,11 +1015,11 @@ private fun CapaPasta(
             .diskCacheKey("capa-$capa")
             .memoryCacheKey("capa-$capa")
             .networkCachePolicy(if (soCache || link == null) CachePolicy.DISABLED else CachePolicy.ENABLED)
-            .crossfade(!semAnimacao)
+            .crossfade(dissolver)
             .build()
     }
     val janela = LocalView.current
-    val camada = if (idPasta != null && LocalPastaFechando.current == "pasta-$idPasta" && !semAnimacao) {
+    val camada = if (idPasta != null && LocalPastaFechando.current == "pasta-$idPasta" && !Animacoes.sem) {
         modifier.graphicsLayer { alpha = revelarCapa(size.width, size.height, janela.width, janela.height) }
     } else modifier
     AsyncImage(
