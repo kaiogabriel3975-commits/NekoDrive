@@ -61,6 +61,14 @@ internal class MovimentoGaleria(
         }
     }
 
+    // A prévia usa a mesma camada que o arrasto. Ao confirmar, fechar() captura a pose atual.
+    suspend fun preverVolta(progresso: Float, lado: Float) {
+        if (saida != null) return
+        distancia = 0f
+        val x = if (Animacoes.normais) lado * 0.045f * progresso else 0f
+        posicao.snapTo(Offset(x, 0.085f * progresso))
+    }
+
     fun cancelar() {
         if (saida != null) return
         distancia = 0f

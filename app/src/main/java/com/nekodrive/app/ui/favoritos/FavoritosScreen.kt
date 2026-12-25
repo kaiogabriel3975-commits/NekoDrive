@@ -1,7 +1,7 @@
 package com.nekodrive.app.ui.favoritos
 
 import com.nekodrive.app.data.tr
-import androidx.activity.compose.BackHandler
+import com.nekodrive.app.ui.PreviaVolta
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -29,7 +29,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,7 +76,8 @@ fun FavoritosScreen(
     var confirmar by remember { mutableStateOf(false) }
     var renomear by remember { mutableStateOf<DriveFile?>(null) }
     var alturaTopo by remember { mutableStateOf(0.dp) }
-    BackHandler(enabled = vm.selecionados.isNotEmpty()) { vm.limparSelecao() }
+    val selecao = remember { PreviaVolta() }
+    selecao.observar(vm.selecionados.isNotEmpty() && vm.visualizador == null) { vm.limparSelecao() }
     LaunchedEffect(vm.contaAtual?.email) { vm.carregarFavoritos() }
     val rebote = rememberRebote(carregando = vm.carregandoFavoritos, aoAtualizar = { vm.carregarFavoritos(forcar = true) })
 
@@ -138,7 +139,7 @@ fun FavoritosScreen(
         }
         IndicadorAtualizar(rebote, Modifier.align(Alignment.TopCenter).padding(top = topo + alturaTopo + 8.dp))
 
-        FaixaVidro(topo = topo, aoMedir = { alturaTopo = it }, modifier = Modifier.align(Alignment.TopCenter)) {
+        FaixaVidro(topo = topo, aoMedir = { alturaTopo = it }, modifier = selecao.aplicar(Modifier.align(Alignment.TopCenter))) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -205,7 +206,7 @@ fun FavoritosScreen(
     }
 
     if (confirmar) {
-        AlertDialog(
+        DialogoPreditivo(
             onDismissRequest = { confirmar = false },
             title = { Text(tr("Mover para a lixeira?")) },
             text = { Text(tr("%s item(ns) vão para a lixeira do Drive e saem dos favoritos.", vm.selecionados.size)) },

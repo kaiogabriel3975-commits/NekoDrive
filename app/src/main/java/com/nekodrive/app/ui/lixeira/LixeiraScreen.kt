@@ -1,7 +1,7 @@
 package com.nekodrive.app.ui.lixeira
 
 import com.nekodrive.app.data.tr
-import androidx.activity.compose.BackHandler
+import com.nekodrive.app.ui.PreviaVolta
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -22,7 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +66,8 @@ fun LixeiraScreen(
 ) {
     var dialogo by remember { mutableIntStateOf(0) }
     var alturaTopo by remember { mutableStateOf(0.dp) }
-    BackHandler(enabled = vm.selecionados.isNotEmpty()) { vm.limparSelecao() }
+    val selecao = remember { PreviaVolta() }
+    selecao.observar(vm.selecionados.isNotEmpty() && vm.visualizador == null) { vm.limparSelecao() }
     LaunchedEffect(vm.contaAtual?.email) { vm.carregarLixeira() }
     val rebote = rememberRebote(carregando = vm.carregandoLixeira, aoAtualizar = { vm.carregarLixeira() })
 
@@ -113,7 +114,7 @@ fun LixeiraScreen(
         }
         IndicadorAtualizar(rebote, Modifier.align(Alignment.TopCenter).padding(top = topo + alturaTopo + 8.dp))
 
-        FaixaVidro(topo = topo, aoMedir = { alturaTopo = it }, modifier = Modifier.align(Alignment.TopCenter)) {
+        FaixaVidro(topo = topo, aoMedir = { alturaTopo = it }, modifier = selecao.aplicar(Modifier.align(Alignment.TopCenter))) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -159,21 +160,21 @@ fun LixeiraScreen(
     }
 
     when (dialogo) {
-        1 -> AlertDialog(
+        1 -> DialogoPreditivo(
             onDismissRequest = { dialogo = 0 },
             title = { Text(tr("Excluir definitivamente?")) },
             text = { Text(tr("%s item(ns) serão apagados para sempre. Não dá para desfazer.", vm.selecionados.size)) },
             confirmButton = { TextButton(onClick = { dialogo = 0; vm.excluirDefinitivoSelecionados() }) { Text(tr("Excluir")) } },
             dismissButton = { TextButton(onClick = { dialogo = 0 }) { Text(tr("Cancelar")) } },
         )
-        2 -> AlertDialog(
+        2 -> DialogoPreditivo(
             onDismissRequest = { dialogo = 0 },
             title = { Text(tr("Esvaziar a lixeira?")) },
             text = { Text(tr("Tudo que está na lixeira desta conta será apagado.")) },
             confirmButton = { TextButton(onClick = { dialogo = 3 }) { Text(tr("Continuar")) } },
             dismissButton = { TextButton(onClick = { dialogo = 0 }) { Text(tr("Cancelar")) } },
         )
-        3 -> AlertDialog(
+        3 -> DialogoPreditivo(
             onDismissRequest = { dialogo = 0 },
             title = { Text(tr("Tem certeza?")) },
             text = { Text(tr("Esvaziar a lixeira apaga tudo para sempre, inclusive itens que não aparecem na lista. Não dá para desfazer.")) },

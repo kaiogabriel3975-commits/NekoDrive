@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun DialogDownloadPasta(vm: DriveViewModel, plano: PlanoDownload) {
     val nomes = plano.nomes.joinToString(", ") { "“$it”" }
-    AlertDialog(
+    DialogoPreditivo(
         onDismissRequest = { vm.cancelarDownloadDePastas() },
         title = { Text("Baixar pasta?") },
         text = {

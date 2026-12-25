@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -188,7 +188,7 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
     }
 
     if (confirmarLimpeza) {
-        AlertDialog(
+        DialogoPreditivo(
             onDismissRequest = { confirmarLimpeza = false },
             title = { Text(tr("Limpar o cache?")) },
             text = { Text(tr("Apaga as fotos e os vídeos guardados neste aparelho, inclusive os que você baixou para ver sem internet.")) },

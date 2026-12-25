@@ -10,7 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +45,7 @@ fun ContasSheet(
     val transparente = ListItemDefaults.colors(containerColor = Color.Transparent)
     var paraRemover by remember { mutableStateOf<GoogleAccount?>(null) }
     paraRemover?.let { conta ->
-        AlertDialog(
+        DialogoPreditivo(
             onDismissRequest = { paraRemover = null },
             title = { Text(tr("Remover a conta?")) },
             text = {

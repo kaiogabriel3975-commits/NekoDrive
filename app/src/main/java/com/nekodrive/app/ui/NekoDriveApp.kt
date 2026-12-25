@@ -17,6 +17,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.shrinkOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -340,15 +341,32 @@ private fun Principal(
 ) {
     // luz da tela principal: as miniaturas visíveis da lista iluminam as peças de vidro (a lista informa as fontes)
     val luz = remember { AmbienteLuz().also { it.raioDp = 260f } }
+    val abas = navegacaoPreditiva(
+        atual, Destino.Drive.takeIf { atual != Destino.Drive },
+        ativo = vm.visualizador == null && vm.selecionados.isEmpty(), limite = 0.76f,
+    ) { aoSelecionar(Destino.Drive) }
     val tela: @Composable (PaddingValues) -> Unit = { padding ->
-        when (atual) {
-            Destino.Drive -> DriveScreen(vm, onEntrar = entrar, st = st, avExterno = av, contentPadding = padding)
-            Destino.Favoritos -> FavoritosScreen(vm, st, av, padding) { pasta ->
-                aoSelecionar(Destino.Drive)
-                vm.abrirPastaDireto(pasta)
+        abas.AnimatedContent(
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                if (Animacoes.sem) EnterTransition.None togetherWith ExitTransition.None
+                else if (targetState == Destino.Drive) {
+                    (fadeIn(transicao(180)) togetherWith
+                        (scaleOut(transicao(240), targetScale = 0.87f) + fadeOut(transicao(240))))
+                        .apply { targetContentZIndex = -1f }
+                } else fadeIn(transicao(160)) togetherWith fadeOut(transicao(120))
+            },
+        ) { aba ->
+            when (aba) {
+                Destino.Drive -> DriveScreen(vm, onEntrar = entrar, st = st, avExterno = av,
+                    contentPadding = padding, interativa = atual == Destino.Drive)
+                Destino.Favoritos -> FavoritosScreen(vm, st, av, padding) { pasta ->
+                    aoSelecionar(Destino.Drive)
+                    vm.abrirPastaDireto(pasta)
+                }
+                Destino.Lixeira -> LixeiraScreen(vm, st, av, padding)
+                Destino.Config -> ConfiguracoesTela(vm, padding, abrirContas)
             }
-            Destino.Lixeira -> LixeiraScreen(vm, st, av, padding)
-            Destino.Config -> ConfiguracoesTela(vm, padding, abrirContas)
         }
     }
     val ambiente = if (vm.reflexoPilula) luz else null

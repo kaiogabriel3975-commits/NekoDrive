@@ -13,7 +13,7 @@ import android.content.pm.ActivityInfo
 import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import com.nekodrive.app.ui.Voltar
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -86,7 +86,7 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -408,7 +408,12 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
             p?.pause()
         }
     }
-    BackHandler { fechar() }
+    Voltar(
+        ativo = !emPip && menu == 0,
+        mover = movimento::preverVolta,
+        cancelar = movimento::cancelar,
+        confirmar = { fechar() },
+    )
 
     // A galeria tem fundo preto: no tema claro os ícones da barra de status e de navegação seriam escuros e sumiriam.
     // Enquanto ela está aberta os ícones ficam claros; ao começar a fechar voltam ao padrão do tema.
@@ -712,6 +717,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                     aberto = menu != 0 && c != null,
                     aoFechar = { menu = 0 },
                     chave = menu,
+                    aoVoltar = { menu = if (menu > 1) 1 else 0 },
                     modifier = Modifier.align(Alignment.BottomEnd).statusBarsPadding().navigationBarsPadding()
                         .padding(end = 16.dp, top = 12.dp, bottom = 130.dp),
                 ) {
@@ -826,7 +832,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
     }
 
     if (confirmarExclusao) {
-        AlertDialog(
+        DialogoPreditivo(
             onDismissRequest = { confirmarExclusao = false },
             title = { Text(tr("Mover para a lixeira?")) },
             text = { Text(tr("“%s” vai para a lixeira do Drive. Dá para restaurar depois.", atual.name)) },

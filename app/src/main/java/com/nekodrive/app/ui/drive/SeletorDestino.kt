@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,7 +69,8 @@ fun SeletorDestino(vm: DriveViewModel) {
         }
     }
 
-    AlertDialog(
+    DialogoPreditivo(
+        aoVoltar = { if (trilha.size > 1) trilha = trilha.dropLast(1) else vm.fecharSeletorDestino() },
         onDismissRequest = { vm.fecharSeletorDestino() },
         title = { Text(if (copiar) tr("Copiar para…") else tr("Mover para…")) },
         text = {

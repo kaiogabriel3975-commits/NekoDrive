@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
+import com.nekodrive.app.ui.PreviaVolta
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,8 +139,11 @@ fun MenuVidro(
     aoFechar: () -> Unit,
     modifier: Modifier = Modifier,
     chave: Any? = null,
+    aoVoltar: () -> Unit = aoFechar,
     conteudo: @Composable ColumnScope.() -> Unit,
 ) {
+    val previa = remember { PreviaVolta() }
+    previa.observar(aberto, aoVoltar)
     Dissolver(aberto, Modifier.fillMaxSize(), entradaMs = 500, saidaMs = 200) {
         Box(
             Modifier.fillMaxSize().clickable(
@@ -154,7 +158,7 @@ fun MenuVidro(
         LaunchedEffect(chave) { rolagem.scrollTo(0) }
         val luz = luzDaPeca(false)
         Box(
-            modifier.clip(RoundedCornerShape(22.dp)).vidro()
+            previa.aplicar(modifier).clip(RoundedCornerShape(22.dp)).vidro()
                 .then(if (luz != null) Modifier.reflexoLuz(luz, 22.dp) else Modifier)
                 .widthIn(min = 150.dp, max = 260.dp).width(IntrinsicSize.Max),
         ) {

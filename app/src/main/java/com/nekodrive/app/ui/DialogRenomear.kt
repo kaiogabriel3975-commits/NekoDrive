@@ -2,7 +2,7 @@ package com.nekodrive.app.ui
 
 import com.nekodrive.app.data.tr
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,7 +31,7 @@ fun DialogRenomear(
     var campo by remember { mutableStateOf(TextFieldValue(nomeAtual, TextRange(0, semExtensao.length))) }
     val foco = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
-    AlertDialog(
+    DialogoPreditivo(
         onDismissRequest = aoCancelar,
         title = { Text(titulo) },
         text = {

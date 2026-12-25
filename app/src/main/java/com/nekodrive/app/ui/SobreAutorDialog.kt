@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +43,7 @@ fun SobreAutorDialog(onFechar: () -> Unit) {
     val context = LocalContext.current
     var copiado by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    DialogoPreditivo(
         onDismissRequest = onFechar,
         title = { Text(tr("Sobre o autor")) },
         text = {

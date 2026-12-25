@@ -397,6 +397,9 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
 
     private fun chave(id: String) = "${contaAtual?.email}|$id"
 
+    /** Prévia sem navegação, paginação ou consulta ao Drive. */
+    internal fun previaPasta(id: String): List<DriveFile> = cache[chave(id)]?.first.orEmpty()
+
     private fun salvarCache() {
         if (buscando) return
         val id = chave(pilha.last().id)
@@ -514,7 +517,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         viewModelScope.launch {
             while (pilha.size > 1) {
                 voltar()
-                delay(520)
+                delay(Velocidade.tempo(Animacoes.ms(520, 260)).toLong())
             }
             try {
                 estadoGrade(chaveRolagemDrive()).animateScrollToItem(0)

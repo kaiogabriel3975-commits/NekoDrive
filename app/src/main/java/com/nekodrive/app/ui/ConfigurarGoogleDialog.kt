@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.nekodrive.app.ui.DialogoPreditivo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,7 +39,7 @@ fun ConfigurarGoogleDialog(onFechar: () -> Unit, onSalvo: () -> Unit) {
     val sha1 = remember { OAuthConfig.sha1(context) }
     val valido = OAuthConfig.idValido(id)
 
-    AlertDialog(
+    DialogoPreditivo(
         onDismissRequest = onFechar,
         title = { Text(tr("ID do cliente do Google")) },
         text = {
