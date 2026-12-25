@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.nekodrive.app.ui.Animacoes
+import com.nekodrive.app.ui.previaAndroid11
 
 /** A escala real da prévia funciona nos dois sentidos, inclusive ao interromper um gesto.
  * O recorte final da grade (no máximo meia tela) já deve estar nítido. */
@@ -20,6 +21,7 @@ internal fun raioPreviaDp(lado: Float, janela: Int, leve: Boolean): Float {
 /** Somente na miniatura ampliada. O indicador de progresso e a mídia real ficam fora da camada. */
 @Composable
 internal fun Modifier.blurPrevia(): Modifier {
+    if (android.os.Build.VERSION.SDK_INT < 31) return previaAndroid11()
     val janela = LocalView.current
     return graphicsLayer {
         val raio = raioPreviaDp(size.maxDimension, minOf(janela.width, janela.height), Animacoes.leves).dp.toPx()

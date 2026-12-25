@@ -14,7 +14,7 @@ projeto no Google Cloud.
 - **Miniaturas** usam as prévias do Drive ao rolar. Depois de 300 ms em repouso, só os GIFs visíveis com prévia local ou original de até 2 MiB podem animar. Ao abrir um GIF maior na galeria, o app tenta criar uma prévia local se houver uma cópia em disco de até 24 MiB.
 - **Desempenho** vem no modo Automático. A escolha fica neste aparelho e pode ser alterada em Configurações → Desempenho.
 
-Requer **Android 12 ou mais novo** (minSdk 31).
+Requer **Android 11 ou mais novo** (minSdk 30).
 
 ## Como instalar
 
@@ -111,9 +111,9 @@ Nunca envie o `.jks` ao repositório (já está no `.gitignore`).
 
 ## Para quem desenvolve
 
-- Kotlin + Jetpack Compose, injeção manual simples (`AppContainer`), minSdk 31, targetSdk 35 (a permissão de rede local do Chromecast no Android 17 vem implícita; se o targetSdk subir para 37 ou mais, será preciso pedi-la).
+- Kotlin + Jetpack Compose, injeção manual simples (`AppContainer`), minSdk 30, targetSdk 35 (a permissão de rede local do Chromecast no Android 17 vem implícita; se o targetSdk subir para 37 ou mais, será preciso pedi-la).
 - Principais pastas em `app/src/main/java/com/nekodrive/app`: `ui/drive` (tela principal e `DriveViewModel`), `ui/galeria` (fotos e vídeos), `ui/player` (Chromecast), `data/drive` (API do Drive via OkHttp), `data/cache` (cache de mídia, servidor local e GIF leve), `data/auth` (login e tokens).
-- Blur com a biblioteca Haze 1.5.4 (ligado também no Android 12). Haze 2.x e 1.7 exigem Kotlin e Compose mais novos que os do projeto.
+- Blur com a biblioteca Haze 1.5.4 e camadas de resolução reduzida no Android 11. Haze 2.x e 1.7 exigem Kotlin e Compose mais novos que os do projeto.
 - O ambiente de desenvolvimento do autor não compila localmente: quem compila é o GitHub Actions (passo "Compilar").
 
 ## Perfis de desempenho
@@ -127,7 +127,7 @@ O perfil controla a resolução interna do fundo desfocado, a frequência dos re
 | Alta qualidade | 100% | até 60 | 6 | 4 | 3200 px |
 | Personalizado | 25 a 100% | 15, 30 ou 60 | 0 a 6 | 1 a 4 | conforme o aparelho |
 
-O modo Automático começa pelo perfil compatível com a RAM e a memória disponível para o processo. O Android informa o tempo e o prazo de cada quadro. Em duas janelas consecutivas de 60 quadros com pelo menos 12 atrasados em cada, o app desce um nível. Para subir um nível, precisa de cinco janelas seguidas com até três atrasos em cada. O modo de economia de bateria ou o estado térmico moderado ou superior ativa o perfil Econômico temporariamente.
+O modo Automático começa pelo perfil compatível com a RAM e a memória disponível para o processo. O Android informa o tempo de cada quadro. O prazo vem do sistema no Android 12 ou superior e da frequência da tela no Android 11. Em duas janelas consecutivas de 60 quadros com pelo menos 12 atrasados em cada, o app desce um nível. Para subir um nível, precisa de cinco janelas seguidas com até três atrasos em cada. O modo de economia de bateria ou o estado térmico moderado ou superior ativa o perfil Econômico temporariamente.
 
 Durante a rolagem da grade ou da galeria, o blur usa no máximo 50% da largura e altura. Os reflexos param quando a iluminação se estabiliza. O blur acompanha o desenho da tela. A opção de FPS se aplica aos reflexos.
 

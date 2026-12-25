@@ -72,9 +72,10 @@ private fun Modifier.saturacaoVidro(): Modifier = if (LocalQualidade.current.esc
 
 /** Desfoca o que está por baixo deste componente (barras, círculos, pílulas), com +35% de saturação. */
 @Composable
-fun Modifier.vidro(): Modifier {
+fun Modifier.vidro(dentroDaFonte: Boolean = false): Modifier {
     val v = LocalVidro.current ?: return this
-    if (!LocalVidroAtivo.current) return this.background(v.fundoSolido.copy(alpha = 0.85f))
+    if (!LocalVidroAtivo.current || (android.os.Build.VERSION.SDK_INT < 31 && dentroDaFonte)) return this.background(v.fundoSolido.copy(alpha = 0.85f))
+    if (android.os.Build.VERSION.SDK_INT < 31) return vidroAndroid11(v, gradiente = false)
     val escala = escalaVidro()
     return this.saturacaoVidro().hazeEffect(state = v.estado, style = v.estilo) {
         inputScale = escala
@@ -92,6 +93,7 @@ fun Modifier.vidroGradiente(): Modifier {
         val base = if (claro) Color.White else Color.Black
         return this.background(Brush.verticalGradient(listOf(base.copy(alpha = 0.75f), Color.Transparent)))
     }
+    if (android.os.Build.VERSION.SDK_INT < 31) return vidroAndroid11(v, gradiente = true)
     val escala = escalaVidro()
     return this.saturacaoVidro().hazeEffect(state = v.estado, style = v.estiloCabecalho) {
         inputScale = escala

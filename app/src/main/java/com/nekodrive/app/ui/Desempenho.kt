@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
@@ -12,6 +13,7 @@ import android.view.FrameMetrics
 import android.view.Window
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -21,10 +23,14 @@ import kotlinx.coroutines.awaitCancellation
 val LocalQualidade = compositionLocalOf { QualidadeVisual.equilibrada }
 val LocalRolando = compositionLocalOf { false }
 
+internal fun prazoPorFrequencia(hz: Float): Long =
+    (1_000_000_000.0 / (if (hz.isFinite() && hz > 0f) hz else 60f)).toLong()
+
 /** Observa apenas quadros que o Android já desenhou. Não solicita novos quadros em repouso. */
 @Composable
 fun qualidadeAtual(preferencia: PreferenciaVisual): QualidadeVisual {
     val context = LocalContext.current
+    val view = LocalView.current
     val nivel = remember(context) { NivelAparelho.atual(context).ordinal }
     val ciclo = LocalLifecycleOwner.current.lifecycle
     val automatico = preferencia.perfil == Perfil.AUTOMATICO
@@ -32,7 +38,7 @@ fun qualidadeAtual(preferencia: PreferenciaVisual): QualidadeVisual {
     var economia by remember(automatico) { mutableStateOf(false) }
     var quente by remember(automatico) { mutableStateOf(false) }
     if (automatico && nivel > 0) {
-        LaunchedEffect(context, ciclo) {
+        LaunchedEffect(context, ciclo, view) {
             val energia = context.getSystemService(PowerManager::class.java)
             val janela = (context as? Activity)?.window ?: return@LaunchedEffect
             ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -48,10 +54,13 @@ fun qualidadeAtual(preferencia: PreferenciaVisual): QualidadeVisual {
                         economia = energia.isPowerSaveMode
                     }
                 }
+                val display = view.display
                 val thread = HandlerThread("NekoDrive-Quadros").apply { start() }
                 val quadros = Window.OnFrameMetricsAvailableListener { _, metricas, _ ->
                     if (metricas.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L &&
-                        avaliador.registrar(metricas.getMetric(FrameMetrics.TOTAL_DURATION), metricas.getMetric(FrameMetrics.DEADLINE))) {
+                        avaliador.registrar(metricas.getMetric(FrameMetrics.TOTAL_DURATION), if (Build.VERSION.SDK_INT >= 31)
+                            metricas.getMetric(FrameMetrics.DEADLINE)
+                        else prazoPorFrequencia(display?.refreshRate ?: 60f))) {
                         penalidade = avaliador.penalidade
                     }
                 }

@@ -139,7 +139,7 @@ fun IndicadorAtualizar(rebote: Rebote, modifier: Modifier = Modifier) {
                 }
                 .size(52.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .vidro(),
+                .vidro(dentroDaFonte = true),
             contentAlignment = Alignment.Center,
         ) {
             if (rebote.atualizando) {

@@ -566,7 +566,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                     val d = abs(i - paginaAtual - fracao).coerceIn(0f, 1f)
                                     alpha = 1f - d
                                     val raio = d * 16.dp.toPx()
-                                    renderEffect = if (raio > 0.5f && Animacoes.normais) BlurEffect(raio, raio, TileMode.Decal) else null
+                                    renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && raio > 0.5f && Animacoes.normais) BlurEffect(raio, raio, TileMode.Decal) else null
                                 }
                             },
                         ) {

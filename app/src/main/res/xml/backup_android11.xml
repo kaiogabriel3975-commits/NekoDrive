@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 não lê dataExtractionRules. Preserva somente as preferências portáveis. -->
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="tokens_renovacao.xml" />
+</full-backup-content>

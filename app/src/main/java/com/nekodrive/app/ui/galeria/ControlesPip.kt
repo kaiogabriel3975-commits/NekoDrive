@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.os.Build
 import android.util.Rational
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -51,8 +52,27 @@ private enum class Comando(val icone: Int, val nome: String) {
     }
 }
 
-private fun semPip() = PictureInPictureParams.Builder()
-    .setAutoEnterEnabled(false).setActions(emptyList()).build()
+internal fun parametrosPip(auto: Boolean) = PictureInPictureParams.Builder().apply {
+    if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(auto)
+}
+
+private fun semPip() = parametrosPip(false).setActions(emptyList()).build()
+
+/** O Android 11 avisa que o usuário saiu antes de pausar a Activity. */
+@Composable
+internal fun pipAoSair(activity: ComponentActivity, auto: Boolean, params: PictureInPictureParams) {
+    if (Build.VERSION.SDK_INT >= 31) return
+    val atuais by rememberUpdatedState(params)
+    DisposableEffect(activity, auto) {
+        val ouvinte = Runnable {
+            if (!activity.isFinishing && !activity.isDestroyed && !activity.isInPictureInPictureMode) {
+                runCatching { activity.enterPictureInPictureMode(atuais) }
+            }
+        }
+        if (auto) activity.addOnUserLeaveHintListener(ouvinte)
+        onDispose { if (auto) activity.removeOnUserLeaveHintListener(ouvinte) }
+    }
+}
 
 /** O mesmo conjunto de ações vale para o botão e para a saída pelo gesto de início. */
 @Composable
@@ -98,15 +118,15 @@ internal fun controlesPip(
     val erro = video?.erro != null
     val auto = video != null && !erro && entradaAutomaticaPip(video.tocando, video.carregando, reproduzir)
     val params = remember(activity, video, razao, vizinhos, reproduzir, erro, auto, tr("Reproduzir")) {
-        if (video == null) semPip() else PictureInPictureParams.Builder()
+        if (video == null) semPip() else parametrosPip(auto)
             .setAspectRatio(Rational(razao, 1000))
-            .setAutoEnterEnabled(auto)
             .setActions(listOf(
                 Comando.ANTERIOR.botao(activity, vizinhos.anterior != null),
                 (if (reproduzir) Comando.PAUSAR else Comando.TOCAR).botao(activity, !erro),
                 Comando.PROXIMO.botao(activity, vizinhos.proximo != null),
             )).build()
     }
+    pipAoSair(activity, auto, params)
     LaunchedEffect(activity, params) { activity.setPictureInPictureParams(params) }
     if (video == null || erro) return null
     return {
