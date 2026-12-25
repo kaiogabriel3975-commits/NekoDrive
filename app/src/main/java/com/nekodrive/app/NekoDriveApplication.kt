@@ -31,6 +31,7 @@ class NekoDriveApplication : Application(), ImageLoaderFactory {
             .components {
                 add(container.imagens)
                 add(container.imagens.fabrica)
+                add(com.nekodrive.app.ui.local.MiniaturaLocal.Fabrica)
             }
             .build()
 }

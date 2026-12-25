@@ -1,6 +1,9 @@
 package com.nekodrive.app.ui
 
 import com.nekodrive.app.data.tr
+import androidx.compose.material.icons.rounded.PermMedia
+import com.nekodrive.app.ui.local.TelaLocal
+import com.nekodrive.app.ui.local.DestinoLocal
 import android.app.Activity
 import android.content.res.Configuration
 import android.widget.Toast
@@ -105,6 +108,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -132,6 +136,7 @@ import kotlinx.coroutines.launch
 enum class Destino(val rotulo: String, val icone: ImageVector, val iconeSelecionado: ImageVector) {
     Drive("Drive", Icons.Rounded.Folder, Icons.Rounded.Folder),
     Favoritos("Favoritos", Icons.Rounded.FavoriteBorder, Icons.Rounded.Favorite),
+    Local("Local", Icons.Rounded.PermMedia, Icons.Rounded.PermMedia),
     Lixeira("Lixeira", Icons.Rounded.Delete, Icons.Rounded.Delete),
     Config("Config", Icons.Rounded.Settings, Icons.Rounded.Settings),
 }
@@ -311,6 +316,7 @@ fun NekoDriveApp() {
         }
     }
 
+    if (vm.envioLocal.isNotEmpty()) DestinoLocal(vm, entrar)
     if (mostrarContas) {
         ContasSheet(
             contas = vm.contas,
@@ -368,6 +374,7 @@ private fun Principal(
                     aoSelecionar(Destino.Drive)
                     vm.abrirPastaDireto(pasta)
                 }
+                Destino.Local -> TelaLocal(vm, st, av, padding, atual == Destino.Local)
                 Destino.Lixeira -> LixeiraScreen(vm, st, av, padding)
                 Destino.Config -> ConfiguracoesTela(vm, padding, abrirContas)
             }
@@ -478,7 +485,7 @@ private fun LateralPaisagem(
             PawIcon()
             Spacer(Modifier.height(4.dp))
             Text("nekodrive", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = aoBuscar, modifier = Modifier.padding(top = 4.dp).size(40.dp)) {
+            if (atual != Destino.Local) IconButton(onClick = aoBuscar, modifier = Modifier.padding(top = 4.dp).size(40.dp)) {
                 Icon(Icons.Rounded.Search, contentDescription = tr("Buscar"))
             }
             Spacer(Modifier.height(8.dp))
@@ -564,7 +571,8 @@ private fun BarraFlutuante(
         val forma = RoundedCornerShape(50)
         val luz = LocalLuz.current
         // a toolbar e o botão de busca (separado, ao lado) são peças independentes de vidro
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val compacto = LocalConfiguration.current.screenWidthDp < 395 || LocalDensity.current.fontScale > 1.1f
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.clip(forma).vidro()
                     .then(if (luz != null) Modifier.reflexoLuz(luz) else Modifier.border(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), forma))
@@ -572,9 +580,9 @@ private fun BarraFlutuante(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Destino.entries.forEach { d -> ItemBarra(d, d == atual) { aoSelecionar(d) } }
+                Destino.entries.forEach { d -> ItemBarra(d, d == atual, compacto) { aoSelecionar(d) } }
             }
-            CirculoVidro(aoClicar = aoBuscar, modifier = Modifier.size(52.dp), toolbar = true) {
+            if (atual != Destino.Local) CirculoVidro(aoClicar = aoBuscar, modifier = Modifier.size(52.dp), toolbar = true) {
                 Icon(Icons.Rounded.Search, tr("Buscar"), tint = MaterialTheme.colorScheme.onSurface)
             }
         }
@@ -582,7 +590,7 @@ private fun BarraFlutuante(
 }
 
 @Composable
-private fun ItemBarra(d: Destino, selecionado: Boolean, aoClicar: () -> Unit) {
+private fun ItemBarra(d: Destino, selecionado: Boolean, compacto: Boolean, aoClicar: () -> Unit) {
     val fundo by animateColorAsState(
         if (selecionado) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         animationSpec = Animacoes.espec(mola(), transicao(120)),
@@ -595,7 +603,7 @@ private fun ItemBarra(d: Destino, selecionado: Boolean, aoClicar: () -> Unit) {
     ) {
         Icon(if (selecionado) d.iconeSelecionado else d.icone, contentDescription = tr(d.rotulo))
         AnimatedVisibility(
-            visible = selecionado,
+            visible = selecionado && !compacto,
             enter = Animacoes.entrada(fadeIn(mola(stiffness = 400f)) + expandIn(animationSpec = mola(stiffness = 400f)), fadeIn(transicao(100))),
             exit = Animacoes.saida(fadeOut(mola(stiffness = 400f)) + shrinkOut(animationSpec = mola(stiffness = 400f)), fadeOut(transicao(100))),
         ) {

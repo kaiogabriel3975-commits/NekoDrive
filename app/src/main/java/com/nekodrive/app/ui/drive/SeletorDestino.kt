@@ -40,13 +40,23 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun SeletorDestino(vm: DriveViewModel) {
     val copiar = vm.seletorDestino ?: return
+    val bloqueadas = remember(vm.alvosDestino) { vm.alvosDestino.filter { it.isFolder }.map { it.id }.toSet() }
+
+    PastaDestino(vm, if (copiar) tr("Copiar para…") else tr("Mover para…"),
+        if (copiar) tr("Copiar aqui") else tr("Mover aqui"), bloqueadas,
+        vm::fecharSeletorDestino, vm::confirmarDestino)
+}
+
+@Composable
+internal fun PastaDestino(
+    vm: DriveViewModel, titulo: String, acao: String, bloqueadas: Set<String>,
+    fechar: () -> Unit, confirmar: (String, String) -> Unit,
+) {
     var trilha by remember { mutableStateOf(listOf("root" to tr("Meu Drive"))) }
     var pastas by remember { mutableStateOf<List<DriveFile>>(emptyList()) }
     var carregando by remember { mutableStateOf(true) }
     var falha by remember { mutableStateOf<String?>(null) }
     val atual = trilha.last()
-    val bloqueadas = remember(vm.alvosDestino) { vm.alvosDestino.filter { it.isFolder }.map { it.id }.toSet() }
-
     LaunchedEffect(atual.first) {
         carregando = true
         falha = null
@@ -70,9 +80,9 @@ fun SeletorDestino(vm: DriveViewModel) {
     }
 
     DialogoPreditivo(
-        aoVoltar = { if (trilha.size > 1) trilha = trilha.dropLast(1) else vm.fecharSeletorDestino() },
-        onDismissRequest = { vm.fecharSeletorDestino() },
-        title = { Text(if (copiar) tr("Copiar para…") else tr("Mover para…")) },
+        aoVoltar = { if (trilha.size > 1) trilha = trilha.dropLast(1) else fechar() },
+        onDismissRequest = { fechar() },
+        title = { Text(titulo) },
         text = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,8 +121,8 @@ fun SeletorDestino(vm: DriveViewModel) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { vm.confirmarDestino(atual.first, atual.second) }) { Text(if (copiar) tr("Copiar aqui") else tr("Mover aqui")) }
+            TextButton(enabled = !carregando && falha == null, onClick = { confirmar(atual.first, atual.second) }) { Text(acao) }
         },
-        dismissButton = { TextButton(onClick = { vm.fecharSeletorDestino() }) { Text(tr("Cancelar")) } },
+        dismissButton = { TextButton(onClick = { fechar() }) { Text(tr("Cancelar")) } },
     )
 }

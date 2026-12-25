@@ -25,7 +25,7 @@ internal fun observarMiniaturas(vm: DriveViewModel, destino: Destino, luz: Ambie
         Destino.Drive -> if (vm.buscando) "busca" else vm.pilha.last().id
         Destino.Favoritos -> "favoritos"
         Destino.Lixeira -> "lixeira"
-        Destino.Config -> return MiniaturasVisiveis()
+        Destino.Local, Destino.Config -> return MiniaturasVisiveis()
     }
     val emLista = destino == Destino.Lixeira || (destino == Destino.Favoritos && !vm.grade)
     val lista = if (emLista) vm.estadoLista(chave) else null

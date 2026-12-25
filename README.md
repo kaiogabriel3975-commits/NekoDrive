@@ -1,11 +1,12 @@
 # NekoDrive
 
-App Android (Kotlin + Jetpack Compose) para ver vídeos e fotos do seu Google Drive, organizado por pastas.
+App Android (Kotlin + Jetpack Compose) para ver vídeos e fotos do aparelho e do Google Drive.
 Roda só no seu aparelho: não existe servidor do app, e o acesso ao Drive usa a sua própria conta e o seu próprio
 projeto no Google Cloud.
 
 ## O que o app faz
 
+- **Local** mostra as fotos e os vídeos autorizados pelo Android, sem exigir login. Alterne entre pastas com conteúdo e uma grade única. Para enviar ao Drive, abra uma mídia ou segure uma miniatura para selecionar várias, toque na nuvem e escolha a pasta de destino. O envio só começa ao confirmar **Enviar aqui**.
 - **Navegação:** pastas do Meu Drive em grade ou lista, ordenação por nome, data ou tamanho, busca por nome em todo o Drive e várias contas Google.
 - **Fotos:** visualizador em tela cheia com zoom por pinça e toque duplo, giro, informações do arquivo, GIFs e imagens animadas. A resolução da foto se ajusta ao nível do aparelho (entrada, intermediário ou topo).
 - **Vídeos:** player em tela cheia com legendas (embutidas e arquivos `.srt` ou `.vtt` ao lado do vídeo), velocidade, escolha de resolução, Picture-in-Picture, retomar de onde parou e Chromecast.

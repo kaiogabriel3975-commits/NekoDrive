@@ -33,6 +33,8 @@ data class DriveFile(
     val md5: String? = null,
     val larguraVideo: Int = 0,
     val alturaVideo: Int = 0,
+    val uriLocal: String? = null,
+    val duracaoLocal: Long = 0L,
 ) {
     val isFolder get() = mimeType == "application/vnd.google-apps.folder"
     val isImage get() = mimeType.startsWith("image/")

@@ -30,9 +30,10 @@ suspend fun abrirComOutroApp(ctx: Context, vm: DriveViewModel, f: DriveFile) {
 /** Compartilha o arquivo (baixado para o cache) pelo menu de compartilhamento do Android. */
 suspend fun compartilharArquivo(ctx: Context, vm: DriveViewModel, f: DriveFile) {
     try {
-        Toast.makeText(ctx, tr("Preparando para compartilhar…"), Toast.LENGTH_SHORT).show()
-        val arquivo = vm.copiarParaCache(f, "abrir")
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", arquivo)
+        val uri = f.uriLocal?.let(Uri::parse) ?: run {
+            Toast.makeText(ctx, tr("Preparando para compartilhar…"), Toast.LENGTH_SHORT).show()
+            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", vm.copiarParaCache(f, "abrir"))
+        }
         val intent = Intent(Intent.ACTION_SEND)
             .setType(f.mimeType.ifEmpty { "*/*" })
             .putExtra(Intent.EXTRA_STREAM, uri)
@@ -49,6 +50,12 @@ suspend fun compartilharArquivo(ctx: Context, vm: DriveViewModel, f: DriveFile) 
  */
 fun abrirPlayerExterno(ctx: Context, vm: DriveViewModel, f: DriveFile) {
     try {
+        if (f.uriLocal != null) {
+            val local = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(f.uriLocal), f.mimeType)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.startActivity(Intent.createChooser(local, tr("Abrir com o player")))
+            return
+        }
         val servidor = vm.midia.servidor
         servidor.iniciarSeNecessario()
         val chave = servidor.registrar(vm.midia.urlOriginal(f.id), f.mimeType.ifEmpty { "video/*" })

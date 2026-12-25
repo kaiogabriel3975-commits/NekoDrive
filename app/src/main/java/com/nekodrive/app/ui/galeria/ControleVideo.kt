@@ -94,10 +94,10 @@ class ControleVideo(
     pai: CoroutineScope,
 ) : RememberObserver {
     private val escopo = CoroutineScope(pai.coroutineContext + SupervisorJob(pai.coroutineContext[Job]))
-    private var localCompleto = false
+    private var localCompleto = arquivo.uriLocal != null
     private var falhouConvertida = false
     val player: ExoPlayer = ExoPlayer.Builder(ctx)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(vm.midia.fabrica()))
+        .apply { if (arquivo.uriLocal == null) setMediaSourceFactory(DefaultMediaSourceFactory(vm.midia.fabrica())) }
         // foco de áudio (para o som ceder a ligações e outros apps) e pausa ao desconectar o fone
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -211,7 +211,7 @@ class ControleVideo(
                 // Um link convertido pode expirar. Volta uma vez ao original, na mesma posição.
                 falhouConvertida = true
                 trocarPara(qualidades.first())
-            } else if (formatoNaoSuportado && !convertida) {
+            } else if (formatoNaoSuportado && !convertida && arquivo.uriLocal == null) {
                 tentarConvertida()
             } else {
                 erro = error.errorCodeName + (error.cause?.message?.let { ": $it" } ?: "")
@@ -272,8 +272,10 @@ class ControleVideo(
         player.playWhenReady = true
         escopo.launch {
             val antes = withContext(Dispatchers.IO) {
-                vm.validarCache(arquivo)
-                localCompleto = vm.midia.completo(email, arquivo)
+                if (arquivo.uriLocal == null) {
+                    vm.validarCache(arquivo)
+                    localCompleto = vm.midia.completo(email, arquivo)
+                }
                 vm.progresso(arquivo)
             }
             alturaOriginal = arquivo.alturaVideo
@@ -462,6 +464,7 @@ class ControleVideo(
     }
 
     private fun itemPara(q: Qualidade?): MediaItem {
+        arquivo.uriLocal?.let { return MediaItem.fromUri(it) }
         val chave = vm.midia.chave(email, arquivo.id)
         return if (q?.url == null) montarItem(API + arquivo.id + "?alt=media", chave)
         else montarItem(q.url, chave + "|conv|" + q.fonte)

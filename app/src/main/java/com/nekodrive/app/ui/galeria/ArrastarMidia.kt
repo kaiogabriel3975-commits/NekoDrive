@@ -59,7 +59,7 @@ fun miniaturaPequena(d: Drawable?): Bitmap? {
  */
 fun iniciarArrasto(view: View, f: DriveFile, miniatura: Bitmap?, cor: Int, vibrar: Boolean = true): Boolean {
     val ctx = view.context
-    val clip = ClipData.newUri(ctx.contentResolver, f.name, ProvedorMidia.uriDe(ctx, f))
+    val clip = ClipData.newUri(ctx.contentResolver, f.name, f.uriLocal?.let(android.net.Uri::parse) ?: ProvedorMidia.uriDe(ctx, f))
     val ok = view.startDragAndDrop(
         clip,
         SombraMidia(view, miniatura, cor),

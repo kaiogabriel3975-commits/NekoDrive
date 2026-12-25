@@ -2,6 +2,9 @@ package com.nekodrive.app.ui.galeria
 
 import com.nekodrive.app.data.tr
 import android.Manifest
+import android.net.Uri
+import com.nekodrive.app.ui.local.pedidoMiniaturaLocal
+import androidx.compose.material.icons.rounded.CloudUpload
 import android.app.KeyguardManager
 import android.os.PowerManager
 import com.nekodrive.app.deveContinuarAudio
@@ -197,7 +200,7 @@ private fun Context.encontrarActivity(): ComponentActivity? {
     return null
 }
 
-private fun tempo(ms: Long): String {
+internal fun tempo(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     val h = s / 3600
     val m = (s % 3600) / 60
@@ -220,6 +223,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
     val pager = rememberPagerState(initialPage = dados.indice.coerceIn(0, dados.fotos.lastIndex)) { dados.fotos.size }
     val ativa = pager.settledPage.coerceIn(0, dados.fotos.lastIndex)
     val atual = dados.fotos[ativa]
+    val doAparelho = atual.uriLocal != null
     val ehVideo = atual.isVideo
     val ehGif = atual.mimeType == "image/gif"
     val estadoAtual = vm.estadoDe(atual)
@@ -301,7 +305,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
             }
         }
     }
-    if (ctrl != null) {
+    if (ctrl != null && !doAparelho) {
         DisposableEffect(ctrl) {
             ctrl.cast.anexar()
             onDispose { }
@@ -466,8 +470,8 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
         scope.launch {
             try {
                 Toast.makeText(ctx, "Copiando…", Toast.LENGTH_SHORT).show()
-                val arquivo = vm.copiarParaCache(atual)
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", arquivo)
+                val uri = atual.uriLocal?.let(Uri::parse) ?: FileProvider.getUriForFile(
+                    ctx, "${ctx.packageName}.fileprovider", vm.copiarParaCache(atual))
                 val area = ctx.getSystemService(ClipboardManager::class.java)
                 area.setPrimaryClip(ClipData.newUri(ctx.contentResolver, atual.name, uri))
                 Toast.makeText(ctx, tr("Imagem copiada"), Toast.LENGTH_SHORT).show()
@@ -574,7 +578,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                 PaginaVideo(
                                     f = f,
                                     ctrl = if (i == ativa) ctrl else null,
-                                    token = vm.token,
+                                    token = if (doAparelho) null else vm.token,
                                     compartilhar = i == ativa,
                                     movimento = movimento,
                                     st = st,
@@ -584,7 +588,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                 )
                             } else {
                                 // As páginas vizinhas usam apenas a prévia. Só a página assentada resolve o original.
-                                val fonte = if (i == ativa) {
+                                val fonte = if (i == ativa && f.uriLocal != null) FonteFoto(null) else if (i == ativa) {
                                     val conta = vm.contaAtual?.email
                                     var resolvida by remember(f.id, conta) { mutableStateOf<FonteFoto?>(null) }
                                     LaunchedEffect(f.id, conta, vm.versaoCache) {
@@ -596,7 +600,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                 PaginaFoto(
                                     f = f,
                                     fonte = fonte,
-                                    token = vm.token,
+                                    token = if (doAparelho) null else vm.token,
                                     ehAtual = i == ativa,
                                     compartilhar = i == ativa,
                                     movimento = movimento,
@@ -632,19 +636,23 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                         // GIFs não têm botão de copiar
                         if (!ehGif) BotaoVidro(Icons.Rounded.ContentCopy, tr("Copiar imagem"), copiar)
                         BotaoVidro(Icons.Rounded.Share, tr("Compartilhar"), compartilhar)
-                        BotaoVidro(
-                            if (estadoAtual.noCache) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                            if (estadoAtual.noCache) tr("Salvo no cache") else tr("Baixar"),
-                            { vm.baixar(atual) },
-                        )
-                        BotaoVidro(
-                            if (estadoAtual.favorito) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            if (estadoAtual.favorito) tr("Remover dos favoritos") else tr("Favoritar"),
-                            { vm.alternarFavorito(atual) },
-                            if (estadoAtual.favorito) Color(0xFFFFC107) else Color.White,
-                        )
-                        BotaoVidro(Icons.Rounded.Info, tr("Informações"), { vm.abrirDetalhes(atual) })
-                        BotaoVidro(Icons.Rounded.Delete, tr("Mover para a lixeira"), { confirmarExclusao = true })
+                        if (doAparelho) {
+                            BotaoVidro(Icons.Rounded.CloudUpload, tr("Enviar ao Drive"), { vm.prepararEnvioLocal(listOf(atual)) })
+                        } else {
+                            BotaoVidro(
+                                if (estadoAtual.noCache) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                if (estadoAtual.noCache) tr("Salvo no cache") else tr("Baixar"),
+                                { vm.baixar(atual) },
+                            )
+                            BotaoVidro(
+                                if (estadoAtual.favorito) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                if (estadoAtual.favorito) tr("Remover dos favoritos") else tr("Favoritar"),
+                                { vm.alternarFavorito(atual) },
+                                if (estadoAtual.favorito) Color(0xFFFFC107) else Color.White,
+                            )
+                            BotaoVidro(Icons.Rounded.Info, tr("Informações"), { vm.abrirDetalhes(atual) })
+                            BotaoVidro(Icons.Rounded.Delete, tr("Mover para a lixeira"), { confirmarExclusao = true })
+                        }
                     }
                 }
 
@@ -705,14 +713,16 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
 
                             Box(Modifier.fillMaxWidth()) {
                                 PilulaVidro(Modifier.align(Alignment.Center), toolbar = true) {
-                                    BotaoVidro(
+                                    if (!doAparelho) BotaoVidro(
                                         if (estadoAtual.favorito) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                         if (estadoAtual.favorito) tr("Remover dos favoritos") else tr("Favoritar"),
                                         { vm.alternarFavorito(atual) },
                                         if (estadoAtual.favorito) Color(0xFFFFC107) else Color.White,
                                     )
                                     BotaoVidro(Icons.Rounded.Share, tr("Compartilhar"), compartilhar)
-                                    BotaoVidro(
+                                    if (doAparelho) {
+                                        BotaoVidro(Icons.Rounded.CloudUpload, tr("Enviar ao Drive"), { vm.prepararEnvioLocal(listOf(atual)) })
+                                    } else BotaoVidro(
                                         if (estadoAtual.noCache) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                                         if (estadoAtual.noCache) tr("Salvo no cache") else tr("Baixar"),
                                         { vm.baixar(atual) },
@@ -720,7 +730,7 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                                     if (entrarPip != null) {
                                         BotaoVidro(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", entrarPip)
                                     }
-                                    BotaoVidro(Icons.Rounded.Delete, tr("Mover para a lixeira"), { confirmarExclusao = true })
+                                    if (!doAparelho) BotaoVidro(Icons.Rounded.Delete, tr("Mover para a lixeira"), { confirmarExclusao = true })
                                     // Três pontos: o menu em si é desenhado com blur mais abaixo
                                     BotaoVidro(Icons.Rounded.MoreVert, tr("Mais opções"), { menu = 1 })
                                 }
@@ -743,12 +753,12 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                             1 -> {
                                 ItemMenuVidro("Velocidade", { menu = 2 })
                                 if (c.qualidades.size > 1) ItemMenuVidro(tr("Resolução"), { menu = 4 })
-                                ItemMenuVidro(tr("Transmitir para a TV"), {
+                                if (!doAparelho) ItemMenuVidro(tr("Transmitir para a TV"), {
                                     menu = 0
                                     if (activity is FragmentActivity) c.cast.escolherDispositivo(activity)
                                 })
                                 ItemMenuVidro("Legendas", { menu = 3 })
-                                ItemMenuVidro(tr("Informações"), { menu = 0; vm.abrirDetalhes(atual, c.extrasInfo()) })
+                                if (!doAparelho) ItemMenuVidro(tr("Informações"), { menu = 0; vm.abrirDetalhes(atual, c.extrasInfo()) })
                                 ItemMenuVidro(tr("Abrir em outro player"), { menu = 0; abrirPlayerExterno(ctx, vm, atual) })
                             }
                             2 -> {
@@ -834,10 +844,10 @@ fun Galeria(vm: DriveViewModel, dados: FotosAbertas, st: SharedTransitionScope, 
                         )
                         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { ctrl.tentarNovamente() }) { Text(tr("Tentar de novo")) }
-                            if (!ctrl.convertida) TextButton(onClick = { ctrl.tentarConvertida() }) { Text(tr("Versão convertida")) }
+                            if (!doAparelho && !ctrl.convertida) TextButton(onClick = { ctrl.tentarConvertida() }) { Text(tr("Versão convertida")) }
                         }
                         TextButton(onClick = { abrirPlayerExterno(ctx, vm, atual) }) { Text(tr("Abrir em outro player")) }
-                        TextButton(onClick = { scope.launch { abrirComOutroApp(ctx, vm, atual) } }) { Text(tr("Baixar e abrir em outro app")) }
+                        if (!doAparelho) TextButton(onClick = { scope.launch { abrirComOutroApp(ctx, vm, atual) } }) { Text(tr("Baixar e abrir em outro app")) }
                     }
                 }
 
@@ -940,8 +950,9 @@ private fun PreviaGaleria(
     val ctx = LocalContext.current
     val soCache = LocalMiniaturasSoCache.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (f.thumbnailLink != null) {
+        if (f.thumbnailLink != null || f.uriLocal != null) {
             val pedido = remember(f, token, soCache) {
+                if (f.uriLocal != null) return@remember pedidoMiniaturaLocal(ctx, f)
                 val chave = "miniatura-thumb-${f.id}-${f.modifiedTime}"
                 ImageRequest.Builder(ctx)
                     .data(f.thumbnailLink)
@@ -1080,9 +1091,9 @@ private fun PaginaFoto(
                         val semAnimacao = Animacoes.sem
                         val original = remember(ctx, chave, fonte.local, token, ladoFoto, semAnimacao) {
                             ImageRequest.Builder(ctx)
-                                .data(fonte.local ?: "https://www.googleapis.com/drive/v3/files/${f.id}?alt=media")
+                                .data(f.uriLocal?.let(Uri::parse) ?: fonte.local ?: "https://www.googleapis.com/drive/v3/files/${f.id}?alt=media")
                                 .apply {
-                                    if (fonte.local == null) {
+                                    if (f.uriLocal == null && fonte.local == null) {
                                         diskCacheKey(chave)
                                         if (token != null) addHeader("Authorization", "Bearer $token")
                                     }
@@ -1100,7 +1111,7 @@ private fun PaginaFoto(
                                 carregada[0] = s.result.drawable
                                 val tam = s.painter.intrinsicSize
                                 if (tam.isSpecified && tam.width > 0f && tam.height > 0f) proporcao = tam.width / tam.height
-                                if (f.mimeType == "image/gif" && fonte.local == null && gerarGif) {
+                                if (f.mimeType == "image/gif" && f.uriLocal == null && fonte.local == null && gerarGif) {
                                     GifLeve.agendar(ctx, f.id, f.modifiedTime, chave)
                                 }
                             },
@@ -1250,7 +1261,7 @@ private fun PaginaVideo(
                     }
                 }
                 // Por cima da textura até o primeiro quadro, nunca durante rebuffer ou pausa.
-                if (f.thumbnailLink != null && ctrl?.primeiroQuadro != true) {
+                if ((f.thumbnailLink != null || f.uriLocal != null) && ctrl?.primeiroQuadro != true) {
                     PreviaGaleria(f, token, escalaMidia, mostrarProgresso = false,
                         desfocar = ctrl != null && ctrl.erro == null)
                 }

@@ -728,6 +728,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
 
     /** Legendas laterais (.srt/.vtt com o mesmo nome) de um vídeo, procuradas na lista de onde ele foi aberto. */
     fun legendasDe(f: DriveFile): List<DriveFile> {
+        if (f.uriLocal != null) return emptyList()
         val lista = rolagem?.second ?: itens
         val base = f.name.substringBeforeLast('.', f.name)
         return lista.filter { l ->
@@ -737,11 +738,12 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         }
     }
 
-    fun progresso(f: DriveFile): Progresso? = contaAtual?.let { c.playback.obter(it.email, f.id) }
+    private fun perfilPlayback(f: DriveFile) = if (f.uriLocal != null) "dispositivo" else contaAtual?.email
+    fun progresso(f: DriveFile): Progresso? = perfilPlayback(f)?.let { c.playback.obter(it, f.id) }
 
     fun salvarProgresso(f: DriveFile, posicaoMs: Long, duracaoMs: Long) {
-        val conta = contaAtual ?: return
-        c.playback.salvar(conta.email, f.id, posicaoMs, duracaoMs)
+        val perfil = perfilPlayback(f) ?: return
+        c.playback.salvar(perfil, f.id, posicaoMs, duracaoMs)
     }
 
     /** Garante um token válido para carregar as imagens em tamanho original. */
@@ -812,6 +814,7 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
 
     @Composable
     fun estadoDe(f: DriveFile): EstadoArquivo {
+        if (f.uriLocal != null) return EstadoArquivo(false, false, null)
         val versao = versaoCache // lê o contador para a lista se atualizar quando ele mudar
         val conta = contaAtual
         if (conta == null) return EstadoArquivo(false, false, null)
@@ -1090,30 +1093,54 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
         }
     }
 
-    /** Envia os arquivos escolhidos para a pasta aberta. */
-    fun enviarArquivos(uris: List<android.net.Uri>) {
+    var envioLocal by mutableStateOf<List<DriveFile>>(emptyList())
+        private set
+
+    fun prepararEnvioLocal(arquivos: List<DriveFile>) {
+        if (operacao != null) {
+            aviso = tr("Aguarde a operação atual terminar.")
+            return
+        }
+        envioLocal = arquivos.filter { it.uriLocal != null }
+    }
+
+    fun cancelarDestinoLocal() { envioLocal = emptyList() }
+
+    fun confirmarEnvioLocal(pasta: String) {
+        val uris = envioLocal.mapNotNull { it.uriLocal?.let(android.net.Uri::parse) }
+        cancelarDestinoLocal()
+        aviso = tr("Enviando ao Drive…")
+        enviarArquivos(uris, pasta)
+    }
+
+    /** Sem destino explícito, envia para a pasta aberta no Drive. */
+    fun enviarArquivos(uris: List<android.net.Uri>, destino: String? = null) {
         val conta = contaAtual ?: return
         if (uris.isEmpty()) return
-        val pai = pilha.last().id
+        val pai = destino ?: pilha.last().id
         viewModelScope.launch {
             val eu = coroutineContext[Job]!!
             operacoes += eu
             var ok = 0
+            var falha: String? = null
             try {
                 uris.forEachIndexed { i, uri ->
                     var nome = "arquivo"
                     var tamanho = -1L
-                    runCatching {
-                        c.resolver.query(uri, null, null, null, null)?.use { cur ->
-                            if (cur.moveToFirst()) {
-                                val iNome = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                                val iTam = cur.getColumnIndex(android.provider.OpenableColumns.SIZE)
-                                if (iNome >= 0) nome = cur.getString(iNome) ?: nome
-                                if (iTam >= 0 && !cur.isNull(iTam)) tamanho = cur.getLong(iTam)
+                    val mime = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val campos = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE)
+                            c.resolver.query(uri, campos, null, null, null)?.use { cur ->
+                                if (cur.moveToFirst()) {
+                                    val iNome = cur.getColumnIndex(campos[0])
+                                    val iTam = cur.getColumnIndex(campos[1])
+                                    if (iNome >= 0) nome = cur.getString(iNome) ?: nome
+                                    if (iTam >= 0 && !cur.isNull(iTam)) tamanho = cur.getLong(iTam)
+                                }
                             }
-                        }
+                            c.resolver.getType(uri)
+                        }.getOrNull() ?: "application/octet-stream"
                     }
-                    val mime = c.resolver.getType(uri) ?: "application/octet-stream"
                     val prefixo = tr("Enviando %s/%s: %s", i + 1, uris.size, nome)
                     operacao = prefixo
                     var ultimo = -1
@@ -1130,7 +1157,8 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        erro = tr("Falha ao enviar %s: %s", nome, e.message)
+                        falha = tr("Falha ao enviar %s: %s", nome, e.message)
+                        if (destino == null) erro = falha
                     }
                 }
             } finally {
@@ -1139,9 +1167,13 @@ class DriveViewModel(private val c: AppContainer, private val estadoSalvo: Saved
                 val cancelado = !isActive
                 if (ok > 0) {
                     aviso = tr("%s arquivo(s) enviado(s)", ok) + if (cancelado) tr(" — cancelado") else ""
-                    recarregar()
+                    cache.remove(chave(pai))
+                    if (destino == null || (!buscando && pilha.last().id == pai)) recarregar()
                 } else if (cancelado) {
                     aviso = tr("Envio cancelado")
+                }
+                if (destino != null && falha != null && !cancelado) {
+                    aviso = if (ok == 0) falha else tr("%s de %s enviados. %s", ok, uris.size, falha)
                 }
             }
         }
