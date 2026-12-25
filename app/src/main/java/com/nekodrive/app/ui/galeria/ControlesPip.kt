@@ -60,7 +60,7 @@ private fun semPip() = parametrosPip(false).setActions(emptyList()).build()
 
 /** O Android 11 avisa que o usuário saiu antes de pausar a Activity. */
 @Composable
-internal fun pipAoSair(activity: ComponentActivity, auto: Boolean, params: PictureInPictureParams) {
+internal fun PipAoSair(activity: ComponentActivity, auto: Boolean, params: PictureInPictureParams) {
     if (Build.VERSION.SDK_INT >= 31) return
     val atuais by rememberUpdatedState(params)
     DisposableEffect(activity, auto) {
@@ -126,7 +126,7 @@ internal fun controlesPip(
                 Comando.PROXIMO.botao(activity, vizinhos.proximo != null),
             )).build()
     }
-    pipAoSair(activity, auto, params)
+    PipAoSair(activity, auto, params)
     LaunchedEffect(activity, params) { activity.setPictureInPictureParams(params) }
     if (video == null || erro) return null
     return {

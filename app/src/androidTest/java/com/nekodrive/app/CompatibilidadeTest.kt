@@ -23,7 +23,7 @@ import com.nekodrive.app.ui.Vidro
 import com.nekodrive.app.ui.fonteVidro
 import com.nekodrive.app.ui.galeria.blurPrevia
 import com.nekodrive.app.ui.galeria.parametrosPip
-import com.nekodrive.app.ui.galeria.pipAoSair
+import com.nekodrive.app.ui.galeria.PipAoSair
 import com.nekodrive.app.ui.vidro
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -86,7 +86,7 @@ class CompatibilidadeTest {
             app.onActivity { activity ->
                 activity.setPictureInPictureParams(parametrosPip(false).build())
                 activity.setContent {
-                    pipAoSair(activity, true, remember { parametrosPip(true).build() })
+                    PipAoSair(activity, true, remember { parametrosPip(true).build() })
                 }
             }
             inst.waitForIdleSync()
