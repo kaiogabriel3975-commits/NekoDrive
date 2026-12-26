@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -210,6 +211,8 @@ internal fun tempo(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%02d:%02d".format(m, ss)
 }
 
+private data class PaginaSaindo(val id: String, val ativa: Int, val prepararTransicao: Boolean)
+
 /**
  * Galeria em tela cheia: fotos e vídeos da pasta na mesma sequência, com deslize horizontal.
  * Fotos: zoom, copiar, compartilhar, baixar, favoritar, informações e excluir. Vídeos: player com gestos.
@@ -226,7 +229,9 @@ fun Galeria(
     val activity = remember(ctx) { ctx.encontrarActivity() }
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = dados.indice.coerceIn(0, dados.fotos.lastIndex)) { dados.fotos.size }
-    val ativa = pager.settledPage.coerceIn(0, dados.fotos.lastIndex)
+    var saida by remember { mutableStateOf<PaginaSaindo?>(null) }
+    // Cancelar a inércia altera settledPage. Não inicie outro vídeo ou troque a prévia na saída.
+    val ativa = (saida?.ativa ?: pager.settledPage).coerceIn(0, dados.fotos.lastIndex)
     val atual = dados.fotos[ativa]
     val doAparelho = atual.uriLocal != null
     val ehVideo = atual.isVideo
@@ -267,7 +272,7 @@ fun Galeria(
     // O overlay de sharedBounds ignora o recorte do pager. Ao deslizar, só o pager
     // posiciona as páginas, mesmo se a grade ainda estiver saindo por baixo.
     val idInicial = remember { atual.id }
-    var idSaida by remember { mutableStateOf<String?>(null) }
+    val idSaida = saida?.id
     val fechando = idSaida != null
     val deslizando by remember(pager) {
         derivedStateOf { pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f }
@@ -280,15 +285,22 @@ fun Galeria(
     DisposableEffect(Unit) { onDispose { TempoGaleria.fechando = false } }
 
     fun fechar(velocidade: Float = 0f, vx: Float = 0f) {
-        if (idSaida != null) return
-        // O gesto de voltar pode chegar antes do fim da inércia. Fixe o mesmo
-        // arquivo para o destino na grade e para a animação da página visível.
+        if (saida != null) return
+        // Interrompa a rolagem no ponto visível, sem centralizar a página nem ir ao alvo do fling.
         val indice = pager.currentPage.coerceIn(0, dados.fotos.lastIndex)
-        idSaida = dados.fotos[indice].id
+        val id = dados.fotos[indice].id
+        val preparar = deslizando || idCompartilhado != id
+        saida = PaginaSaindo(id, ativa, preparar)
+        if (deslizando) pager.requestScrollToPage(indice, pager.currentPageOffsetFraction)
         vm.indiceFoto(indice)
         movimento.fechar(velocidade, vx)
         ctrlRef.value?.player?.pause()
-        vm.fecharFoto()
+        if (!preparar) vm.fecharFoto()
+    }
+
+    // Durante o deslize não há sharedBounds. Recomponha a origem antes de revelar a grade.
+    if (saida?.prepararTransicao == true) {
+        LaunchedEffect(idSaida) { vm.fecharFoto() }
     }
 
     // Vidro com blur da galeria: o pager é a fonte; botões e pílulas desfocam o que passa por baixo
@@ -336,7 +348,7 @@ fun Galeria(
     }
 
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { if (idSaida == null) vm.indiceFoto(it) }
+        snapshotFlow { pager.settledPage }.collect { if (saida == null) vm.indiceFoto(it) }
     }
     LaunchedEffect(atual.id) { controles = true; zoomado = false; menu = 0 }
 
@@ -582,6 +594,12 @@ fun Galeria(
                         key = { dados.fotos[it].id },
                     ) { i ->
                         val f = dados.fotos[i]
+                        // Só a página que volta à grade pode ficar sobre ela. Preserve o espaço
+                        // das vizinhas para não deslocar a origem da transição.
+                        if (fechando && f.id != idSaida) {
+                            Spacer(Modifier.fillMaxSize())
+                            return@HorizontalPager
+                        }
                         Box(
                             Modifier.fillMaxSize().graphicsLayer {
                                 // Entre foto e vídeo, a página se dissolve com blur enquanto o deslize acontece
@@ -589,11 +607,14 @@ fun Galeria(
                                 val fracao = pager.currentPageOffsetFraction
                                 val parceiro = if (i == paginaAtual) paginaAtual + (if (fracao > 0f) 1 else -1) else paginaAtual
                                 val tipoDiferente = dados.fotos.getOrNull(parceiro)?.let { it.isVideo != f.isVideo } == true
-                                if (tipoDiferente && !Animacoes.sem) {
+                                if (!fechando && tipoDiferente && !Animacoes.sem) {
                                     val d = abs(i - paginaAtual - fracao).coerceIn(0f, 1f)
                                     alpha = 1f - d
                                     val raio = d * 16.dp.toPx()
                                     renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && raio > 0.5f && Animacoes.normais) BlurEffect(raio, raio, TileMode.Decal) else null
+                                } else {
+                                    alpha = 1f
+                                    renderEffect = null
                                 }
                             },
                         ) {

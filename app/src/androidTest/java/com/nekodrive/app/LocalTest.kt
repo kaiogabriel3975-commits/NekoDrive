@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -60,7 +61,69 @@ class LocalTest {
         }
     }
 
-    @Test fun deslizesRapidosDuranteAbertura() {
+    @Test fun deslizesRapidosDuranteAbertura() = comFotosColoridas { inicial ->
+        val nome = inicial.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+        tela.mainClock.autoAdvance = false
+        inicial.performClick()
+        tela.mainClock.advanceTimeBy(240)
+        repeat(2) {
+            tela.onRoot().performTouchInput { swipeLeft(durationMillis = 110) }
+            tela.mainClock.advanceTimeBy(48)
+            // Cada foto é um quadrado de uma cor só. No meio da tela, cada coluna
+            // pertence à mesma página do topo à base, mesmo entre dois deslizes.
+            val imagem = tela.onRoot().captureToImage().toPixelMap()
+            for (k in 1..9) {
+                val x = imagem.width * k / 10
+                val a = imagem[x, imagem.height / 2 - imagem.width / 4]
+                val b = imagem[x, imagem.height / 2 + imagem.width / 4]
+                val diferenca = kotlin.math.abs(a.red - b.red) + kotlin.math.abs(a.green - b.green) +
+                    kotlin.math.abs(a.blue - b.blue)
+                assertTrue("Sobreposição em x=$x: $a / $b", diferenca < 0.4f)
+            }
+        }
+        tela.mainClock.autoAdvance = true
+        aguardar(hasContentDescription(tr("Enviar ao Drive"))).assertIsDisplayed()
+        tela.onNodeWithText(nome).assertDoesNotExist()
+        tela.onNodeWithContentDescription(tr("Voltar")).performClick()
+    }
+
+    @Test fun voltarDuranteDeslizeLento() = verificarVolta(420L, 0.38f)
+
+    @Test fun voltarDuranteDeslizeRapido() = verificarVolta(110L, 0.64f)
+
+    private fun verificarVolta(duracao: Long, distancia: Float) = comFotosColoridas { inicial ->
+        inicial.performClick()
+        aguardar(hasContentDescription(tr("Enviar ao Drive"))).assertIsDisplayed()
+        tela.waitForIdle()
+        tela.mainClock.autoAdvance = false
+        tela.onRoot().performTouchInput {
+            swipe(Offset(width * 0.9f, center.y), Offset(width * (0.9f - distancia), center.y), duracao)
+        }
+        tela.mainClock.advanceTimeByFrame()
+
+        // Os dois lados têm cores puras diferentes. A cor sob o centro deve voltar à
+        // grade, mesmo se a inércia fosse levar o pager para outra página.
+        fun diferenca(a: Color, b: Color) = kotlin.math.abs(a.red - b.red) +
+            kotlin.math.abs(a.green - b.green) + kotlin.math.abs(a.blue - b.blue)
+        val antes = tela.onRoot().captureToImage().toPixelMap()
+        val y = antes.height / 2
+        val esquerda = antes[antes.width / 10, y]
+        val direita = antes[antes.width * 9 / 10, y]
+        val alvo = antes[antes.width / 2, y]
+        val vizinha = if (distancia < 0.5f) direita else esquerda
+        assertTrue("Deslize incompleto: $esquerda / $alvo / $direita",
+            diferenca(alvo, vizinha) > 0.7f && listOf(alvo, vizinha).all { maxOf(it.red, it.green, it.blue) > 0.8f })
+
+        tela.runOnUiThread { tela.activity.onBackPressedDispatcher.onBackPressed() }
+        tela.mainClock.advanceTimeBy(48)
+        val durante = tela.onRoot().captureToImage().toPixelMap()
+        val faixa = (1..19).map { durante[durante.width * it / 20, y] }
+        assertTrue("Mídia da volta desapareceu: $alvo", faixa.any { diferenca(it, alvo) < 0.3f })
+        assertTrue("Vizinha sobre a grade: $vizinha", faixa.none { diferenca(it, vizinha) < 0.3f })
+        tela.mainClock.autoAdvance = true
+    }
+
+    private fun comFotosColoridas(verificar: (SemanticsNodeInteraction) -> Unit) {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         inst.uiAutomation.grantRuntimePermission(ctx.packageName, Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -90,29 +153,7 @@ class LocalTest {
             val fotos = hasContentDescription("giro-", substring = true)
             tela.waitUntil(15_000) { tela.onAllNodes(fotos).fetchSemanticsNodes().size >= 3 }
             val inicial = tela.onAllNodes(fotos)[0]
-            val nome = inicial.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
-            tela.mainClock.autoAdvance = false
-            inicial.performClick()
-            tela.mainClock.advanceTimeBy(240)
-            repeat(2) {
-                tela.onRoot().performTouchInput { swipeLeft(durationMillis = 110) }
-                tela.mainClock.advanceTimeBy(48)
-                // Cada foto é um quadrado de uma cor só. No meio da tela, cada coluna
-                // pertence à mesma página do topo à base, mesmo entre dois deslizes.
-                val imagem = tela.onRoot().captureToImage().toPixelMap()
-                for (k in 1..9) {
-                    val x = imagem.width * k / 10
-                    val a = imagem[x, imagem.height / 2 - imagem.width / 4]
-                    val b = imagem[x, imagem.height / 2 + imagem.width / 4]
-                    val diferenca = kotlin.math.abs(a.red - b.red) + kotlin.math.abs(a.green - b.green) +
-                        kotlin.math.abs(a.blue - b.blue)
-                    assertTrue("Sobreposição em x=$x: $a / $b", diferenca < 0.4f)
-                }
-            }
-            tela.mainClock.autoAdvance = true
-            aguardar(hasContentDescription(tr("Enviar ao Drive"))).assertIsDisplayed()
-            tela.onNodeWithText(nome).assertDoesNotExist()
-            tela.onNodeWithContentDescription(tr("Voltar")).performClick()
+            verificar(inicial)
             tela.waitUntil(15_000) { tela.onAllNodes(fotos).fetchSemanticsNodes().size >= 3 }
             tela.onNodeWithContentDescription(tr("Enviar ao Drive")).assertDoesNotExist()
         } finally {
