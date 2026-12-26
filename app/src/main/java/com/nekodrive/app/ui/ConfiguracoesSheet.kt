@@ -10,7 +10,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -176,6 +181,7 @@ private fun Desempenho(p: PreferenciaVisual, mudar: (PreferenciaVisual) -> Unit)
 }
 
 /** Configurações como tela própria (destino da toolbar). [padding] deixa o conteúdo livre do cabeçalho e da toolbar. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -> Unit) {
     var limite by remember { mutableFloatStateOf(vm.limiteGb.toFloat()) }
@@ -203,10 +209,14 @@ fun ConfiguracoesTela(vm: DriveViewModel, padding: PaddingValues, onContas: () -
     if (configGoogle) ConfigurarGoogleDialog(onFechar = { configGoogle = false }, onSalvo = { configGoogle = false })
     if (sobreAutor) SobreAutorDialog(onFechar = { sobreAutor = false })
 
-    run {
+    // Mesmo elástico dos menus, sem disparar atualização ao puxar.
+    val rebote = remember(escopo) { Rebote(escopo, Float.MAX_VALUE) { } }
+    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
         Column(
             // fonteVidro: o conteúdo que rola por baixo da toolbar e do cabeçalho é o que o blur desfoca
-            Modifier.fillMaxSize().fonteVidro().verticalScroll(rememberScrollState())
+            Modifier.fillMaxSize().nestedScroll(rebote)
+                .graphicsLayer { translationY = rebote.deslocamento }
+                .fonteVidro().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -16,7 +16,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -38,7 +41,10 @@ import coil.compose.AsyncImage
 import com.nekodrive.app.data.drive.DriveFile
 import com.nekodrive.app.data.tr
 import com.nekodrive.app.ui.DialogoPreditivo
+import com.nekodrive.app.ui.FaixaVidro
 import com.nekodrive.app.ui.PreviaVolta
+import com.nekodrive.app.ui.galeria.CirculoVidro
+import com.nekodrive.app.ui.galeria.PilulaVidro
 import com.nekodrive.app.ui.drive.*
 import com.nekodrive.app.ui.navegacaoPreditiva
 import com.nekodrive.app.ui.fonteVidro
@@ -104,9 +110,11 @@ internal fun TelaLocal(
     previa.observar(podeVoltar && selecao.isNotEmpty(), ::voltar)
     val cor = MaterialTheme.colorScheme
     val parcial = biblioteca.acesso.isNotEmpty() && !biblioteca.acesso.containsAll(permissoes.take(2))
-    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+    val topo = padding.calculateTopPadding()
+    var alturaTopo by remember { mutableStateOf(0.dp) }
+    Box(Modifier.fillMaxSize()) {
         if (biblioteca.acesso.isEmpty()) {
-            Column(Modifier.fillMaxSize().fonteVidro().padding(horizontal = 30.dp).padding(bottom = padding.calculateBottomPadding()),
+            Column(Modifier.fillMaxSize().fonteVidro().padding(horizontal = 30.dp).padding(top = topo, bottom = padding.calculateBottomPadding()),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Rounded.PermMedia, null, Modifier.size(48.dp), tint = cor.primary)
                 Text(tr("Mídias do aparelho"), Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
@@ -117,35 +125,10 @@ internal fun TelaLocal(
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
                 }) { Text(tr("Abrir ajustes do app")) }
             }
-            return@Column
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 52.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (selecao.isNotEmpty() || pasta != null) {
-                IconButton(onClick = ::voltar) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Voltar")) }
-                Text(if (selecao.isEmpty()) pasta?.nome.orEmpty() else tr("%s selecionados", selecao.size),
-                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                if (selecao.isNotEmpty()) IconButton(onClick = {
-                    vm.prepararEnvioLocal(midias.filter { it.id in selecao })
-                    selecao = emptySet()
-                }) { Icon(Icons.Rounded.CloudUpload, tr("Enviar ao Drive")) }
-            } else {
-                FilterChip(selected = pastas, onClick = { biblioteca.modo(true) }, label = { Text(tr("Pastas")) })
-                FilterChip(selected = !pastas, onClick = { biblioteca.modo(false) }, label = { Text(tr("Todas as mídias")) })
-                Spacer(Modifier.weight(1f))
-                if (parcial) IconButton(onClick = ::solicitar) {
-                    Icon(Icons.Rounded.AddPhotoAlternate, tr("Escolher mais mídias"))
-                }
-            }
-        }
-        vm.operacao?.let { msg ->
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(msg, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = vm::cancelarOperacao) { Text(tr("Cancelar")) }
-            }
+            return@Box
         }
         if (biblioteca.falhou || midias.isEmpty()) {
-            Column(Modifier.fillMaxSize().fonteVidro().padding(bottom = padding.calculateBottomPadding()),
+            Column(Modifier.fillMaxSize().fonteVidro().padding(top = topo + alturaTopo, bottom = padding.calculateBottomPadding()),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (biblioteca.carregando) CircularProgressIndicator() else {
                     Text(if (biblioteca.falhou) tr("Não foi possível ler as mídias.") else tr("Nenhuma mídia disponível."))
@@ -170,7 +153,7 @@ internal fun TelaLocal(
                         columns = celulasGrade(vm.colunas, vm.tamanhoMiniatura),
                         state = vm.estadoGrade(pagina), modifier = previa.aplicar(Modifier.fillMaxSize()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, padding.calculateBottomPadding() + 12.dp),
+                        contentPadding = PaddingValues(12.dp, topo + alturaTopo + 12.dp, 12.dp, padding.calculateBottomPadding() + 12.dp),
                     ) {
                         if (pagina == "local:pastas") items(colecao.albuns, key = { it.chave }) { grupo ->
                             val capa = colecao.pastas.getValue(grupo).first()
@@ -208,6 +191,61 @@ internal fun TelaLocal(
                 }
             }
         }
+
+        FaixaVidro(topo, { alturaTopo = it }, previa.aplicar(Modifier.align(Alignment.TopCenter))) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selecao.isNotEmpty() || pasta != null) {
+                    CirculoVidro(aoClicar = ::voltar) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Voltar"), tint = cor.onSurface)
+                    }
+                    PilulaVidro(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            if (selecao.isEmpty()) pasta?.nome.orEmpty() else tr("%s selecionados", selecao.size),
+                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall, color = cor.onSurface,
+                        )
+                    }
+                    if (selecao.isNotEmpty()) CirculoVidro(aoClicar = {
+                        vm.prepararEnvioLocal(midias.filter { it.id in selecao })
+                        selecao = emptySet()
+                    }) { Icon(Icons.Rounded.CloudUpload, tr("Enviar ao Drive"), tint = cor.onSurface) }
+                } else {
+                    PilulaVidro(Modifier.weight(1f, fill = false).selectableGroup()) {
+                        ModoLocal(tr("Pastas"), pastas) { biblioteca.modo(true) }
+                        ModoLocal(tr("Todas as mídias"), !pastas) { biblioteca.modo(false) }
+                    }
+                    if (parcial) CirculoVidro(aoClicar = ::solicitar) {
+                        Icon(Icons.Rounded.AddPhotoAlternate, tr("Escolher mais mídias"), tint = cor.onSurface)
+                    }
+                }
+            }
+            vm.operacao?.let { msg ->
+                PilulaVidro(Modifier.padding(horizontal = 12.dp)) {
+                    Text(msg, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = cor.onSurface)
+                    TextButton(onClick = vm::cancelarOperacao) { Text(tr("Cancelar")) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModoLocal(texto: String, ativo: Boolean, selecionar: () -> Unit) {
+    val cor = MaterialTheme.colorScheme
+    Box(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (ativo) cor.primaryContainer else Color.Transparent)
+            .selectable(selected = ativo, role = Role.Tab, onClick = selecionar)
+            .heightIn(min = 38.dp).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(texto, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, color = if (ativo) cor.onPrimaryContainer else cor.onSurface)
     }
 }
 

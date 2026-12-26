@@ -36,6 +36,33 @@ class LocalTest {
         return tela.onNode(alvo)
     }
 
+    @Test fun configuracoesRebatemNasDuasExtremidades() {
+        aguardar(hasContentDescription(tr("Config"))).performClick()
+        val titulo = aguardar(hasText(tr("Configurações")))
+        fun verificar(item: SemanticsNodeInteraction, sentido: Int) {
+            tela.waitForIdle()
+            fun topo() = item.fetchSemanticsNode().boundsInRoot.top
+            val origem = topo()
+            tela.mainClock.autoAdvance = false
+            try {
+                tela.onRoot().performTouchInput {
+                    swipe(center, center + Offset(0f, sentido * height * 0.22f), 240L)
+                }
+                tela.mainClock.advanceTimeBy(32)
+                assertTrue("Sem rebote em $sentido", (topo() - origem) * sentido > 10f)
+            } finally {
+                tela.mainClock.autoAdvance = true
+            }
+            tela.waitForIdle()
+            assertTrue("Não voltou à origem", kotlin.math.abs(topo() - origem) < 2f)
+        }
+        verificar(titulo, 1)
+        val fim = tela.onNodeWithText(tr("Sobre o autor"))
+        fim.performScrollTo()
+        tela.onRoot().performTouchInput { swipeUp() }
+        verificar(fim, -1)
+    }
+
     @Test fun previaSaiSemQuadroVazioQuandoAMidiaJaEstaPronta() {
         val pronta = mutableStateOf(false)
         tela.runOnUiThread {
@@ -189,9 +216,11 @@ class LocalTest {
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             aguardar(hasContentDescription("Local")).performClick()
             aguardar(hasText(tr("Todas as mídias"))).performClick()
+            tela.onNodeWithText(tr("Todas as mídias")).assertIsSelected()
             aguardar(hasContentDescription(nome)).assertIsDisplayed()
             tela.onNodeWithText(pasta).assertDoesNotExist()
             tela.onNodeWithText(tr("Pastas")).performClick()
+            tela.onNodeWithText(tr("Pastas")).assertIsSelected()
             aguardar(hasText(pasta)).performClick()
             aguardar(hasContentDescription(nome)).assertIsDisplayed()
             tela.onNodeWithContentDescription(tr("Voltar")).performClick()
